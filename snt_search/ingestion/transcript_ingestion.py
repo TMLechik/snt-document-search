@@ -2,7 +2,7 @@ import re
 from hashlib import sha256
 from pathlib import Path
 
-from chunks import Chunk, make_chunk_id
+from snt_search.chunks import Chunk, make_chunk_id
 
 
 TIMESTAMP_PREFIX = re.compile(

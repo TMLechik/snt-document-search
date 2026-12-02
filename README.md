@@ -1,12 +1,15 @@
 # snt-document-search
 
-## Постраничный импорт PDF
+Команды запуска находятся в `scripts/`. В `snt_search/` хранится общий формат
+фрагментов (`chunks.py`), код извлечения и разбиения (`ingestion/`) и код поиска
+(`search/`). Все команды ниже запускаются в PowerShell из корня репозитория
+с Python 3.10 или новее.
 
-Запуск в PowerShell из корня репозитория (Python 3.10 или новее).
+## Постраничный импорт PDF
 
 ```powershell
 python -m pip install -r requirements.txt
-python .\pdf_ingestion.py .\documents\regulation\Ustav.pdf
+python -m scripts.import_pdf .\documents\regulation\Ustav.pdf
 ```
 
 CLI принимает относительный или абсолютный путь к PDF. Результаты сохраняются
@@ -24,7 +27,7 @@ CLI принимает относительный или абсолютный п
 ## Разбиение устава на фрагменты
 
 ```powershell
-python .\pdf_chunking.py .\documents\regulation\Ustav.pdf --max-chars 800
+python -m scripts.chunk_pdf .\documents\regulation\Ustav.pdf --max-chars 800
 ```
 
 Команда использует постраничное извлечение. Абзацы выделяются по пустым
@@ -51,8 +54,8 @@ python .\pdf_chunking.py .\documents\regulation\Ustav.pdf --max-chars 800
 ## Импорт расшифровки и сборка корпуса
 
 ```powershell
-python .\corpus_ingestion.py --transcript .\documents\transcript_of_meetings\2026\audio.txt
-python .\corpus_ingestion.py --corpus-dir .\documents
+python -m scripts.build_corpus --transcript .\documents\transcript_of_meetings\2026\audio.txt
+python -m scripts.build_corpus --corpus-dir .\documents
 ```
 
 `--corpus-dir` принимает корень с `regulation/Ustav.pdf` и
@@ -70,4 +73,63 @@ python .\corpus_ingestion.py --corpus-dir .\documents
 `local_results/transcript/<source_id>/chunks.jsonl`. Сборка обоих источников
 записывает PDF-фрагменты и фрагменты расшифровки по общей схеме в
 `local_results/corpus/chunks.jsonl`. Обе команды обновляют соответствующий
-файл при повторном запуске. Каталог `local_results/` игнорируется Git.
+файл при повторном запуске. Git игнорирует эти файлы корпуса.
+
+## Поиск BM25
+
+Подготовь общий корпус командой из предыдущего раздела, затем запусти поиск из
+корня проекта.
+
+```powershell
+python -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример запроса" --top-k 5
+python -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример запроса" --top-k 5 --source transcript
+```
+
+`--source` принимает `pdf`, `transcript` или точный `source_id`. BM25 считает
+частоты по всему переданному корпусу и применяет фильтр к кандидатам перед
+отбором `top_k`. Результаты сортируются по убыванию оценки, при равенстве —
+по возрастанию `chunk_id`.
+
+Токенизация приводит буквы к одному регистру, приравнивает `ё` к `е` и
+выделяет последовательности букв и цифр. Поиск сопоставляет формы слов буквально.
+CLI выводит тип и ID источника, координаты, оценку, ID чанка и текст фрагмента.
+
+В Python фрагменты можно прочитать через `snt_search.chunks.load_chunks(path)`.
+Функция `snt_search.search.bm25.search(corpus, query, top_k=5, source=None)`
+возвращает записи исходного формата с дополнительным полем `score`.
+
+## Оценка BM25
+
+Для отладочной проверки используй готовый корпус и локальную разметку.
+
+```powershell
+python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\dev.jsonl
+```
+
+Для итоговой проверки после фиксации настроек запусти ту же команду с
+`held_out.jsonl`.
+
+```powershell
+python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\held_out.jsonl
+```
+
+В UTF-8 JSONL разметки каждая запись содержит уникальный `question_id`,
+`question`, эталонный `answer` и массив свидетельств `evidence`. У вопроса без
+ответа указываются `answer: null` и пустой массив `evidence`.
+
+`source_id` соответствует исходному документу. Для PDF указываются физическая
+страница `page_number` от 1 и пункт `clause` при наличии. Для расшифровки
+указываются включительный диапазон `line_start`, `line_end` от 1 или
+`segment_id`. Если заданы и диапазон, и сегмент, должны совпасть оба.
+Необязательный `anchor` различает свидетельства с одинаковыми координатами.
+Якорь ищется в тексте фрагмента с нормализацией регистра и пробелов.
+
+Локатор покрыт, если хотя бы один из первых пяти фрагментов совпал по источнику,
+странице и указанному пункту либо содержит весь диапазон строк и совпал по
+указанному сегменту. Если задан якорь, он также должен присутствовать в этом
+фрагменте. Каждый локатор учитывается один раз. Recall@5 усредняет доли
+покрытых локаторов по отвечаемым вопросам. Вопросы без ответа подсчитываются
+отдельно.
+
+Из `local_results/` в Git можно добавить только две выборки разметки,
+`evaluation/dev.jsonl` и `evaluation/held_out.jsonl`.

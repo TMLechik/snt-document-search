@@ -3,10 +3,11 @@ from pathlib import Path
 
 from pypdf.errors import PyPdfError
 
-from chunks import LOCAL_RESULTS_DIR, write_chunks
-from pdf_chunking import chunk_pdf_pages
-from pdf_ingestion import extract_pdf_pages
-from transcript_ingestion import chunk_transcript
+from snt_search.chunks import LOCAL_RESULTS_DIR, write_chunks
+
+from snt_search.ingestion.pdf_chunking import chunk_pdf_pages
+from snt_search.ingestion.pdf_ingestion import extract_pdf_pages
+from snt_search.ingestion.transcript_ingestion import chunk_transcript
 
 
 def main() -> None:

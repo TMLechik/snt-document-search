@@ -1,6 +1,9 @@
 /documents/regulation/Ustav.pdf
 /documents/transcript_of_meetings/2026/audio.txt
 main.md
-/local_results/
-/__pycache__/
+/local_results/**
+!/local_results/evaluation/
+!/local_results/evaluation/dev.jsonl
+!/local_results/evaluation/held_out.jsonl
+__pycache__/
 /.venv/
