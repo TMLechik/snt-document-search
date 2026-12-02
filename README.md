@@ -103,14 +103,14 @@ CLI выводит тип и ID источника, координаты, оце
 Для отладочной проверки используй готовый корпус и локальную разметку.
 
 ```powershell
-python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\dev.jsonl
+python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\private\dev.jsonl
 ```
 
 Для итоговой проверки после фиксации настроек запусти ту же команду с
 `held_out.jsonl`.
 
 ```powershell
-python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\held_out.jsonl
+python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\private\held_out.jsonl
 ```
 
 В UTF-8 JSONL разметки каждая запись содержит уникальный `question_id`,
@@ -131,8 +131,8 @@ python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\lo
 покрытых локаторов по отвечаемым вопросам. Вопросы без ответа подсчитываются
 отдельно.
 
-Из `local_results/` в Git можно добавить только две выборки разметки,
-`evaluation/dev.jsonl` и `evaluation/held_out.jsonl`.
+Разметка хранится в `local_results/evaluation/private/`. Git игнорирует
+`local_results/`.
 
 ## Локальный энкодер E5
 
@@ -181,7 +181,7 @@ $python = '.\.venv\Scripts\python.exe'
 ```powershell
 $python = '.\.venv\Scripts\python.exe'
 & $python -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример запроса" --mode dense --source pdf --device cuda --batch-size 16 --max-tokens 512
-& $python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\dev.jsonl --mode both --device cuda --batch-size 16 --max-tokens 512
+& $python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\private\dev.jsonl --mode both --device cuda --batch-size 16 --max-tokens 512
 ```
 
 В режиме `both` оба метода оцениваются на одном корпусе и одной разметке по
@@ -199,8 +199,78 @@ $python = '.\.venv\Scripts\python.exe'
 
 ```powershell
 & $python -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример запроса" --mode hybrid --source pdf --top-k 5 --device cuda --batch-size 16 --max-tokens 512
-& $python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\dev.jsonl --mode all --device cuda --batch-size 16 --max-tokens 512
+& $python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\private\dev.jsonl --mode all --device cuda --batch-size 16 --max-tokens 512
 ```
 
 `--mode all` сравнивает BM25, E5 и RRF на одной разметке по Recall@5.
 Для отдельной оценки RRF используй `--mode hybrid`.
+
+## Переранжирование BGE
+
+Скачай веса в локальный кэш Hugging Face. Инференс использует файлы
+модели из кэша и уже установленные Transformers и PyTorch.
+
+```powershell
+& .\.venv\Scripts\hf.exe download BAAI/bge-reranker-v2-m3 config.json model.safetensors tokenizer.json tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model --max-workers 1
+```
+
+В режиме `rerank` модель оценивает пары «запрос — фрагмент» для первых
+`--rerank-top-n` результатов RRF. По умолчанию это 20 фрагментов, батч 4
+и устройство из `--device`. Устройство BGE можно указать отдельно через
+`--rerank-device`. На CUDA модель работает в FP16, на CPU — в FP32. Пара
+ограничена 512 токенами. Выдача сортируется по логитам модели, при равных
+оценках сохраняется порядок RRF. [Карточка модели](https://huggingface.co/BAAI/bge-reranker-v2-m3)
+
+```powershell
+& $python -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример запроса" --mode rerank --device cuda --rerank-top-n 20 --rerank-batch-size 4
+& $python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\private\dev.jsonl --mode rerank --device cuda --rerank-top-n 20 --rerank-batch-size 4
+```
+
+## Сравнение четырёх методов
+
+Все методы искали по одним и тем же 987 фрагментам без фильтра источника.
+Отладочная выборка содержит 32 отвечаемых вопроса, поровну по уставу и
+расшифровке. Ещё два вопроса сохранены для оценки отказов. Recall@4
+показывает, какая доля эталонных свидетельств в среднем по вопросам
+попадает в контекст RAG из четырёх фрагментов.
+
+В каждой ячейке указаны **Recall@4 / Recall@5 / медианная задержка**.
+
+| Метод | Все 32 вопроса | Устав, 16 вопросов | Расшифровка, 16 вопросов |
+|---|---:|---:|---:|
+| BM25 | 62,50% / 65,63% / 23,05 мс | 65,63% / 68,75% / 22,98 мс | 59,38% / 62,50% / 23,12 мс |
+| E5 | 90,63% / 90,63% / 10,40 мс | 96,88% / 96,88% / 10,40 мс | 84,38% / 84,38% / 10,44 мс |
+| RRF | 78,13% / 81,25% / 33,55 мс | 84,38% / 90,63% / 33,45 мс | 71,88% / 71,88% / 33,56 мс |
+| RRF + BGE | 92,19% / 93,75% / 146,37 мс | 96,88% / 96,88% / 149,56 мс | 87,50% / 90,63% / 139,29 мс |
+
+E5 и BGE работали на RTX 2070 Super через CUDA. Задержка измерялась
+после прогрева от начала поиска до возврата топ‑5, по 96 запросов на
+метод. RRF брал до 20 результатов от BM25 и E5 при `k = 60`.
+Первые 20 кандидатов объединённой выдачи составляли общий пул для
+сравнения RRF и RRF + BGE.
+
+### Выбор поиска для RAG
+
+- **BM25** служит лексической базой. Он использует совпадения токенов, поэтому
+  даёт понятную точку сравнения для запросов с точными терминами и номерами пунктов.
+- **E5** выбран для первого RAG. Он дал высокое покрытие в первых четырёх
+  результатах на обоих источниках и наименьшую медианную задержку в этом
+  прогоне. Режим `dense` использует `intfloat/multilingual-e5-small` на CUDA,
+  батч 16, лимит 512 токенов и четыре фрагмента контекста.
+- **RRF** объединяет позиции лексической и векторной выдачи. На этой
+  выборке его Recall@4 был ниже, а задержка выше, чем у E5.
+- **RRF + BGE** дал лучший общий Recall@4. После сверки с оригиналом
+  прибавка к E5 свелась к одному дополнительному свидетельству в одном
+  вопросе, а медиана выросла примерно в 14 раз. Режим доступен для
+  повторного сравнения.
+
+### Воспроизведение
+
+```powershell
+$python = '.\.venv\Scripts\python.exe'
+& $python -X utf8 -m scripts.compare_retrieval .\local_results\corpus\chunks.jsonl .\local_results\evaluation\private\dev_expanded.jsonl --device cuda --batch-size 16 --max-tokens 512 --rerank-device cuda --rerank-top-n 20 --rerank-batch-size 4 --rounds 3
+```
+
+Команда сохраняет настройки до первого запроса. Подробная выдача
+хранится локально в `local_results/evaluation/private/comparison_results.json`.
+Для этого сравнения использовалась отладочная выборка.

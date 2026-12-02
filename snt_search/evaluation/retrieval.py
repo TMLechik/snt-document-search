@@ -56,6 +56,25 @@ def _covers(evidence: Evidence, chunk: Chunk) -> bool:
     return anchor is None or _normalize_anchor(anchor) in _normalize_anchor(chunk["text"])
 
 
+def evidence_ranks(
+    evidence: Iterable[Evidence], retrieved: Sequence[Chunk]
+) -> list[tuple[Evidence, int | None]]:
+    # Distinct anchors can mark separate witnesses at the same page and clause.
+    unique_locators = {
+        (
+            locator["source_id"],
+            locator["source_type"],
+            tuple(sorted((k, v) for k, v in locator["coordinates"].items() if v is not None)),
+            _normalize_anchor(locator.get("anchor") or ""),
+        ): locator
+        for locator in evidence
+    }
+    return [
+        (locator, next((i for i, hit in enumerate(retrieved, 1) if _covers(locator, hit)), None))
+        for locator in unique_locators.values()
+    ]
+
+
 def evaluate_retrieval(
     questions: Iterable[Question], retrieve: Callable[[str], Sequence[Chunk]]
 ) -> RetrievalMetrics:
@@ -67,22 +86,8 @@ def evaluate_retrieval(
             unanswerable += 1
             continue
 
-        # Distinct anchors can mark separate witnesses at the same page and clause.
-        unique_locators = {
-            (
-                locator["source_id"],
-                locator["source_type"],
-                tuple(sorted((k, v) for k, v in locator["coordinates"].items() if v is not None)),
-                _normalize_anchor(locator.get("anchor") or ""),
-            ): locator
-            for locator in evidence
-        }
-        retrieved = retrieve(question["question"])[:5]
-        covered = sum(
-            any(_covers(locator, chunk) for chunk in retrieved)
-            for locator in unique_locators.values()
-        )
-        recalls.append(covered / len(unique_locators))
+        ranked = evidence_ranks(evidence, retrieve(question["question"])[:5])
+        recalls.append(sum(rank is not None for _, rank in ranked) / len(ranked))
 
     return {
         "recall_at_5": fmean(recalls) if recalls else None,

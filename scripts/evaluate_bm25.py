@@ -5,17 +5,18 @@ from snt_search.chunks import load_chunks
 from snt_search.evaluation.labels import load_questions
 from snt_search.evaluation.retrieval import evaluate_retrieval
 
-from .retrieval_options import add_encoder_options, make_searches
+from .retrieval_options import add_encoder_options, add_reranker_options, make_searches
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Оценка Recall@5 для BM25, dense и hybrid.")
+    parser = argparse.ArgumentParser(description="Оценка Recall@5 для поиска и переранжирования.")
     parser.add_argument("corpus", type=Path, help="Путь к chunks.jsonl")
     parser.add_argument("questions", type=Path, help="Путь к JSONL с разметкой")
     parser.add_argument(
-        "--mode", choices=("bm25", "dense", "hybrid", "both", "all"), default="bm25"
+        "--mode", choices=("bm25", "dense", "hybrid", "rerank", "both", "all"), default="bm25"
     )
     add_encoder_options(parser)
+    add_reranker_options(parser)
     args = parser.parse_args()
 
     try:
