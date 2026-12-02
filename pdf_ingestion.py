@@ -9,8 +9,10 @@ from typing import TypedDict
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
+from chunks import LOCAL_RESULTS_DIR
 
-RESULTS_DIR = Path(__file__).resolve().parent / "local_results" / "pdf"
+
+RESULTS_DIR = LOCAL_RESULTS_DIR / "pdf"
 
 
 class PdfPage(TypedDict):

@@ -47,3 +47,27 @@ python .\pdf_chunking.py .\documents\regulation\Ustav.pdf --max-chars 800
 и следующих абзацев той же страницы. Привязка действует до новой метки,
 строки с одиночным номером и точкой или конца страницы. У продолжения
 на следующей странице без своей метки `clause` имеет значение `null`.
+
+## Импорт расшифровки и сборка корпуса
+
+```powershell
+python .\corpus_ingestion.py --transcript .\documents\transcript_of_meetings\2026\audio.txt
+python .\corpus_ingestion.py --corpus-dir .\documents
+```
+
+`--corpus-dir` принимает корень с `regulation/Ustav.pdf` и
+`transcript_of_meetings/2026/audio.txt`. Для произвольных путей можно указать
+`--transcript` и `--pdf` одновременно.
+
+Расшифровка читается как UTF-8 с поддержкой BOM. Каждая строка с текстом даёт
+один фрагмент типа `transcript`. В `coordinates` поля `line_start` и `line_end`
+задают включительный диапазон исходных строк, пронумерованных от 1 до
+очистки текста. `timestamp` добавляется, если в начале той же строки есть
+явная метка вида `[MM:SS]` или `[HH:MM:SS]` (допускается дробная часть секунд).
+Текст фрагмента начинается после метки. `source_id` — SHA-256 исходных байтов.
+
+Результат одной расшифровки записывается в
+`local_results/transcript/<source_id>/chunks.jsonl`. Сборка обоих источников
+записывает PDF-фрагменты и фрагменты расшифровки по общей схеме в
+`local_results/corpus/chunks.jsonl`. Обе команды обновляют соответствующий
+файл при повторном запуске. Каталог `local_results/` игнорируется Git.
