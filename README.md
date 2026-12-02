@@ -169,3 +169,21 @@ $python = '.\.venv\Scripts\python.exe'
 обрезанных фрагментов. При изменении корпуса, его порядка или настроек
 команда строит кэш с новым ключом. Повторный запуск с тем же ключом
 читает готовую матрицу. Git игнорирует все эти файлы.
+
+## Dense-поиск и сравнение с BM25
+
+В существующей команде поиска `--mode dense` включает E5. Команда берёт
+векторы корпуса из кэша с теми же настройками и кодирует запрос с префиксом
+`query: `. Оценка равна скалярному произведению двух нормализованных векторов.
+Фильтр по типу или ID источника применяется до отбора `top_k`.
+При равенстве оценок порядок определяется `chunk_id`.
+
+```powershell
+$python = '.\.venv\Scripts\python.exe'
+& $python -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример запроса" --mode dense --source pdf --device cuda --batch-size 16 --max-tokens 512
+& $python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\dev.jsonl --mode both --device cuda --batch-size 16 --max-tokens 512
+```
+
+В режиме `both` оба метода оцениваются на одном корпусе и одной разметке по
+тем же правилам Recall@5. Для отдельной оценки E5 можно указать
+`--mode dense`. При запуске обеих команд без `--mode` используется BM25.

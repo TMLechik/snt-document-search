@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import cache
 from hashlib import sha256
+from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -43,6 +46,29 @@ def resolve_model(model: str) -> tuple[Path, str]:
             "Скачай веса отдельно или укажи локальный каталог модели."
         ) from error
     return snapshot, f"revision:{snapshot.name}"
+
+
+def prepare_encoder(
+    model: str, device: str, batch_size: int, max_tokens: int
+) -> tuple[dict[str, int | str], Callable[[], E5Encoder]]:
+    model_path, fingerprint = resolve_model(model)
+    settings = {
+        "model": model,
+        "model_fingerprint": fingerprint,
+        "device": device,
+        "batch_size": batch_size,
+        "max_tokens": max_tokens,
+        "torch": version("torch"),
+        "transformers": version("transformers"),
+    }
+
+    @cache
+    def load_encoder() -> E5Encoder:
+        return E5Encoder(
+            model_path, device=device, batch_size=batch_size, max_tokens=max_tokens
+        )
+
+    return settings, load_encoder
 
 
 class E5Encoder:

@@ -1,24 +1,16 @@
 import argparse
-from importlib.metadata import version
 from pathlib import Path
 
 from snt_search.chunks import load_chunks
-from snt_search.search.e5 import (
-    DEFAULT_BATCH_SIZE,
-    DEFAULT_MAX_TOKENS,
-    DEFAULT_MODEL,
-    E5Encoder,
-    resolve_model,
-)
+from snt_search.search.e5 import prepare_encoder
+
+from .retrieval_options import add_encoder_options
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Сохранение локальных векторов E5 для корпуса.")
     parser.add_argument("corpus", type=Path, help="Путь к chunks.jsonl")
-    parser.add_argument("--model", default=DEFAULT_MODEL, help="HF ID или каталог")
-    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
-    parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
-    parser.add_argument("--max-tokens", type=int, default=DEFAULT_MAX_TOKENS)
+    add_encoder_options(parser)
     args = parser.parse_args()
     if args.batch_size < 1 or args.max_tokens < 1:
         parser.error("--batch-size и --max-tokens должны быть положительными")
@@ -27,24 +19,12 @@ def main() -> None:
         from snt_search.search.embedding_cache import load_or_build_embeddings
 
         chunks = load_chunks(args.corpus)
-        model_path, model_fingerprint = resolve_model(args.model)
-        settings = {
-            "model": args.model,
-            "model_fingerprint": model_fingerprint,
-            "device": args.device,
-            "batch_size": args.batch_size,
-            "max_tokens": args.max_tokens,
-            "torch": version("torch"),
-            "transformers": version("transformers"),
-        }
-
-        def encode_passages(texts: list[str]):
-            encoder = E5Encoder(
-                model_path, device=args.device, batch_size=args.batch_size, max_tokens=args.max_tokens
-            )
-            return encoder.encode_passages(texts)
-
-        cache = load_or_build_embeddings(chunks, settings, encode_passages)
+        settings, load_encoder = prepare_encoder(
+            args.model, args.device, args.batch_size, args.max_tokens
+        )
+        cache = load_or_build_embeddings(
+            chunks, settings, lambda texts: load_encoder().encode_passages(texts)
+        )
     except (ImportError, OSError, RuntimeError, ValueError) as error:
         parser.exit(2, f"Ошибка векторизации: {error}\n")
 

@@ -3,7 +3,9 @@ from pathlib import Path
 
 from snt_search.chunks import Chunk, load_chunks
 
-from snt_search.search.bm25 import search, tokenize
+from snt_search.search.bm25 import tokenize
+
+from .retrieval_options import add_encoder_options, make_search
 
 
 def format_location(chunk: Chunk) -> str:
@@ -34,11 +36,13 @@ def format_location(chunk: Chunk) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Поиск BM25 по подготовленному корпусу.")
+    parser = argparse.ArgumentParser(description="Поиск BM25 или dense по готовому корпусу.")
     parser.add_argument("corpus", type=Path, help="Путь к chunks.jsonl")
     parser.add_argument("query", help="Поисковый запрос")
     parser.add_argument("--top-k", type=int, default=5, help="Максимум результатов")
     parser.add_argument("--source", help="Тип (pdf, transcript) или ID источника")
+    parser.add_argument("--mode", choices=("bm25", "dense"), default="bm25")
+    add_encoder_options(parser)
     args = parser.parse_args()
     if args.top_k < 1:
         parser.error("--top-k должен быть положительным целым числом")
@@ -47,9 +51,10 @@ def main() -> None:
         return
 
     try:
-        results = search(load_chunks(args.corpus), args.query, args.top_k, args.source)
-    except (OSError, ValueError) as error:
-        parser.exit(2, f"Ошибка чтения корпуса: {error}\n")
+        search = make_search(load_chunks(args.corpus), args.mode, args)
+        results = search(args.query, args.top_k, args.source)
+    except (ImportError, OSError, RuntimeError, ValueError) as error:
+        parser.exit(2, f"Ошибка поиска: {error}\n")
 
     if not results:
         if args.source is None:
@@ -60,7 +65,7 @@ def main() -> None:
 
     for result in results:
         print(f"{result['source_type']} {result['source_id']} | {format_location(result)}")
-        print(f"BM25 {result['score']:.6f} | чанк {result['chunk_id']}")
+        print(f"{args.mode.upper()} {result['score']:.6f} | чанк {result['chunk_id']}")
         print(result["text"])
         print()
 
