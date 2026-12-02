@@ -5,24 +5,29 @@ from snt_search.chunks import load_chunks
 from snt_search.evaluation.labels import load_questions
 from snt_search.evaluation.retrieval import evaluate_retrieval
 
-from .retrieval_options import add_encoder_options, make_search
+from .retrieval_options import add_encoder_options, make_searches
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Оценка Recall@5 для BM25 и dense.")
+    parser = argparse.ArgumentParser(description="Оценка Recall@5 для BM25, dense и hybrid.")
     parser.add_argument("corpus", type=Path, help="Путь к chunks.jsonl")
     parser.add_argument("questions", type=Path, help="Путь к JSONL с разметкой")
-    parser.add_argument("--mode", choices=("bm25", "dense", "both"), default="bm25")
+    parser.add_argument(
+        "--mode", choices=("bm25", "dense", "hybrid", "both", "all"), default="bm25"
+    )
     add_encoder_options(parser)
     args = parser.parse_args()
 
     try:
         corpus = load_chunks(args.corpus)
         questions = load_questions(args.questions)
-        modes = ("bm25", "dense") if args.mode == "both" else (args.mode,)
+        modes = {
+            "both": ("bm25", "dense"),
+            "all": ("bm25", "dense", "hybrid"),
+        }.get(args.mode, (args.mode,))
+        searches = make_searches(corpus, modes, args)
         results = {
-            mode: evaluate_retrieval(questions, make_search(corpus, mode, args))
-            for mode in modes
+            mode: evaluate_retrieval(questions, search) for mode, search in searches.items()
         }
     except (ImportError, OSError, RuntimeError, ValueError) as error:
         parser.exit(2, f"Ошибка оценки: {error}\n")

@@ -187,3 +187,20 @@ $python = '.\.venv\Scripts\python.exe'
 В режиме `both` оба метода оцениваются на одном корпусе и одной разметке по
 тем же правилам Recall@5. Для отдельной оценки E5 можно указать
 `--mode dense`. При запуске обеих команд без `--mode` используется BM25.
+
+## Гибридный поиск RRF
+
+`--mode hybrid` запрашивает у BM25 и E5 до 20 результатов на метод с одним
+и тем же фильтром источника. RRF суммирует по `chunk_id` вклады
+`1 / (60 + rank)`, где позиция `rank` начинается с 1. Если ID повторён внутри
+одного списка, учитывается только его первая позиция. При равных итоговых
+оценках ID сортируются по возрастанию. К объединённой выдаче применяется
+`--top-k`. [Статья о RRF](https://cormack.uwaterloo.ca/cormack/cormacksigir09-rrf.pdf)
+
+```powershell
+& $python -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример запроса" --mode hybrid --source pdf --top-k 5 --device cuda --batch-size 16 --max-tokens 512
+& $python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\dev.jsonl --mode all --device cuda --batch-size 16 --max-tokens 512
+```
+
+`--mode all` сравнивает BM25, E5 и RRF на одной разметке по Recall@5.
+Для отдельной оценки RRF используй `--mode hybrid`.
