@@ -1,0 +1,91 @@
+import unicodedata
+from collections.abc import Callable, Iterable, Sequence
+from statistics import fmean
+from typing import TypedDict
+
+from snt_search.chunks import Chunk
+
+from .labels import Evidence, Question
+
+
+class RetrievalMetrics(TypedDict):
+    recall_at_5: float | None
+    answerable: int
+    unanswerable: int
+
+
+def _normalize_anchor(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFC", text).casefold().split())
+
+
+def _matches_coordinates(evidence: Evidence, chunk: Chunk) -> bool:
+    expected = evidence["coordinates"]
+    actual = chunk["coordinates"]
+    if evidence["source_type"] == "pdf":
+        clause = expected.get("clause")
+        return actual.get("page_number") == expected["page_number"] and (
+            clause is None or actual.get("clause") == clause
+        )
+
+    segment = expected.get("segment_id")
+    if segment is not None and actual.get("segment_id", actual.get("segment")) != segment:
+        return False
+    start = expected.get("line_start")
+    if start is None:
+        return True
+    end = expected.get("line_end")
+    actual_start = actual.get("line_start")
+    actual_end = actual.get("line_end")
+    return (
+        isinstance(start, int)
+        and isinstance(end, int)
+        and isinstance(actual_start, int)
+        and isinstance(actual_end, int)
+        and actual_start <= start <= end <= actual_end
+    )
+
+
+def _covers(evidence: Evidence, chunk: Chunk) -> bool:
+    if (
+        evidence["source_id"] != chunk["source_id"]
+        or evidence["source_type"] != chunk["source_type"]
+        or not _matches_coordinates(evidence, chunk)
+    ):
+        return False
+    anchor = evidence.get("anchor")
+    return anchor is None or _normalize_anchor(anchor) in _normalize_anchor(chunk["text"])
+
+
+def evaluate_retrieval(
+    questions: Iterable[Question], retrieve: Callable[[str], Sequence[Chunk]]
+) -> RetrievalMetrics:
+    recalls: list[float] = []
+    unanswerable = 0
+    for question in questions:
+        evidence = question["evidence"]
+        if not evidence:
+            unanswerable += 1
+            continue
+
+        # Distinct anchors can mark separate witnesses at the same page and clause.
+        unique_locators = {
+            (
+                locator["source_id"],
+                locator["source_type"],
+                tuple(sorted((k, v) for k, v in locator["coordinates"].items() if v is not None)),
+                _normalize_anchor(locator.get("anchor") or ""),
+            ): locator
+            for locator in evidence
+        }
+        retrieved = retrieve(question["question"])[:5]
+        covered = sum(
+            any(_covers(locator, chunk) for chunk in retrieved)
+            for locator in unique_locators.values()
+        )
+        recalls.append(covered / len(unique_locators))
+
+    return {
+        "recall_at_5": fmean(recalls) if recalls else None,
+        "answerable": len(recalls),
+        "unanswerable": unanswerable,
+    }
