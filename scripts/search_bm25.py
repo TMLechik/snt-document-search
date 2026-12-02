@@ -5,7 +5,7 @@ from snt_search.chunks import Chunk, load_chunks
 
 from snt_search.search.bm25 import tokenize
 
-from .retrieval_options import add_encoder_options, make_searches
+from .retrieval_options import add_encoder_options, add_reranker_options, make_searches
 
 
 def format_location(chunk: Chunk) -> str:
@@ -36,13 +36,14 @@ def format_location(chunk: Chunk) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Поиск BM25, dense или hybrid по корпусу.")
+    parser = argparse.ArgumentParser(description="Поиск и переранжирование по корпусу.")
     parser.add_argument("corpus", type=Path, help="Путь к chunks.jsonl")
     parser.add_argument("query", help="Поисковый запрос")
     parser.add_argument("--top-k", type=int, default=5, help="Максимум результатов")
     parser.add_argument("--source", help="Тип (pdf, transcript) или ID источника")
-    parser.add_argument("--mode", choices=("bm25", "dense", "hybrid"), default="bm25")
+    parser.add_argument("--mode", choices=("bm25", "dense", "hybrid", "rerank"), default="bm25")
     add_encoder_options(parser)
+    add_reranker_options(parser)
     args = parser.parse_args()
     if args.top_k < 1:
         parser.error("--top-k должен быть положительным целым числом")

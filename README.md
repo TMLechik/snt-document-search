@@ -204,3 +204,24 @@ $python = '.\.venv\Scripts\python.exe'
 
 `--mode all` сравнивает BM25, E5 и RRF на одной разметке по Recall@5.
 Для отдельной оценки RRF используй `--mode hybrid`.
+
+## Переранжирование BGE
+
+Скачай веса в локальный кэш Hugging Face. Инференс использует файлы
+модели из кэша и уже установленные Transformers и PyTorch.
+
+```powershell
+& .\.venv\Scripts\hf.exe download BAAI/bge-reranker-v2-m3 config.json model.safetensors tokenizer.json tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model --max-workers 1
+```
+
+В режиме `rerank` модель оценивает пары «запрос — фрагмент» для первых
+`--rerank-top-n` результатов RRF. По умолчанию это 20 фрагментов, батч 4
+и устройство из `--device`. Устройство BGE можно указать отдельно через
+`--rerank-device`. На CUDA модель работает в FP16, на CPU — в FP32. Пара
+ограничена 512 токенами. Выдача сортируется по логитам модели, при равных
+оценках сохраняется порядок RRF. [Карточка модели](https://huggingface.co/BAAI/bge-reranker-v2-m3)
+
+```powershell
+& $python -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример запроса" --mode rerank --device cuda --rerank-top-n 20 --rerank-batch-size 4
+& $python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\dev.jsonl --mode rerank --device cuda --rerank-top-n 20 --rerank-batch-size 4
+```
