@@ -5,15 +5,12 @@ from collections.abc import Iterable
 from math import log1p
 
 from snt_search.chunks import Chunk
+from snt_search.search import SearchResult
 
 
 TOKEN = re.compile(r"[^\W_]+")
 K1 = 1.2
 B = 0.75
-
-
-class SearchResult(Chunk):
-    score: float
 
 
 def tokenize(text: str) -> list[str]:

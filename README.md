@@ -133,3 +133,57 @@ python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\lo
 
 Из `local_results/` в Git можно добавить только две выборки разметки,
 `evaluation/dev.jsonl` и `evaluation/held_out.jsonl`.
+
+## Локальный энкодер E5
+
+Для RTX 2070 Super можно установить PyTorch с CUDA 12.8 в окружение проекта.
+
+```powershell
+python -m venv .venv
+$python = '.\.venv\Scripts\python.exe'
+& $python -m pip install torch==2.11.0+cu128 --index-url https://download.pytorch.org/whl/cu128
+& $python -m pip install -r requirements-dense.txt
+```
+
+Для CPU используй `torch==2.11.0+cpu` с индексом
+`https://download.pytorch.org/whl/cpu` и параметр `--device cpu` при запуске.
+
+Веса и токенизатор можно заранее скачать в локальный кэш Hugging Face.
+`--model` также принимает путь к каталогу с весами в формате Safetensors.
+
+```powershell
+& .\.venv\Scripts\hf.exe download intfloat/multilingual-e5-small config.json model.safetensors tokenizer.json tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model
+& $python -X utf8 -m scripts.encode_corpus .\local_results\corpus\chunks.jsonl --device cuda --batch-size 16 --max-tokens 512
+```
+
+Энкодер читает файлы модели локально. Он добавляет префикс `passage: ` к
+фрагментам и `query: ` к запросам, усредняет состояния токенов по
+`attention_mask` и нормализует векторы по L2. В долю обрезки входят
+фрагменты, длина которых с префиксом и специальными токенами превышает
+`--max-tokens`. [Карточка модели](https://huggingface.co/intfloat/multilingual-e5-small)
+
+Кэш создаётся в `local_results/embeddings/e5/`. Каждый ключ кэша имеет свой
+подкаталог с матрицей `vectors.npy` в `float32` и файлом `metadata.json`.
+Метаданные содержат порядок ID строк матрицы, SHA-256 содержимого корпуса,
+модель и её ревизию или отпечаток файлов, параметры энкодера и число
+обрезанных фрагментов. При изменении корпуса, его порядка или настроек
+команда строит кэш с новым ключом. Повторный запуск с тем же ключом
+читает готовую матрицу. Git игнорирует все эти файлы.
+
+## Dense-поиск и сравнение с BM25
+
+В существующей команде поиска `--mode dense` включает E5. Команда берёт
+векторы корпуса из кэша с теми же настройками и кодирует запрос с префиксом
+`query: `. Оценка равна скалярному произведению двух нормализованных векторов.
+Фильтр по типу или ID источника применяется до отбора `top_k`.
+При равенстве оценок порядок определяется `chunk_id`.
+
+```powershell
+$python = '.\.venv\Scripts\python.exe'
+& $python -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример запроса" --mode dense --source pdf --device cuda --batch-size 16 --max-tokens 512
+& $python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\dev.jsonl --mode both --device cuda --batch-size 16 --max-tokens 512
+```
+
+В режиме `both` оба метода оцениваются на одном корпусе и одной разметке по
+тем же правилам Recall@5. Для отдельной оценки E5 можно указать
+`--mode dense`. При запуске обеих команд без `--mode` используется BM25.
