@@ -1,16 +1,13 @@
 import argparse
-import json
 import re
 from collections import Counter
 from collections.abc import Iterator
-from hashlib import sha256
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from textwrap import wrap
-from typing import TypedDict
 
 from pypdf.errors import PyPdfError
 
+from chunks import Chunk, make_chunk_id, write_chunks
 from pdf_ingestion import RESULTS_DIR, PdfPage, extract_pdf_pages
 
 
@@ -20,14 +17,6 @@ NUMBERED_LINE = re.compile(
 )
 DATE_LABEL = re.compile(r"[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{4}")
 REFERENCE_END = re.compile(r"\b(?:п|пп|подп|ст|ч|разд)\.$", re.IGNORECASE)
-
-
-class Chunk(TypedDict):
-    chunk_id: str
-    source_id: str
-    source_type: str
-    text: str
-    coordinates: dict[str, int | str | None]
 
 
 def page_paragraphs(page: PdfPage) -> Iterator[tuple[str, str | None]]:
@@ -82,11 +71,12 @@ def chunk_pdf_pages(
         for paragraph, clause in page_paragraphs(page):
             for text in wrap(paragraph, width=max_chars, break_on_hyphens=False):
                 page_chunk_number += 1
-                identity = ["pdf", source_id, page_number, page_chunk_number, clause, text]
-                identity_bytes = json.dumps(identity, ensure_ascii=False).encode("utf-8")
+                chunk_id = make_chunk_id(
+                    "pdf", source_id, page_number, page_chunk_number, clause, text
+                )
                 chunks.append(
                     Chunk(
-                        chunk_id=sha256(identity_bytes).hexdigest(),
+                        chunk_id=chunk_id,
                         source_id=source_id,
                         source_type="pdf",
                         text=text,
@@ -94,16 +84,6 @@ def chunk_pdf_pages(
                     )
                 )
     return chunks
-
-
-def write_chunks(output_path: Path, chunks: list[Chunk]) -> None:
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=output_path.parent) as temporary_dir:
-        staging_path = Path(temporary_dir) / output_path.name
-        with staging_path.open("w", encoding="utf-8") as file:
-            for chunk in chunks:
-                file.write(json.dumps(chunk, ensure_ascii=False) + "\n")
-        staging_path.replace(output_path)
 
 
 def main() -> None:
