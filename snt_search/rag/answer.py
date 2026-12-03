@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Literal, TypedDict
 
 from snt_search.chunks import Chunk
@@ -45,6 +46,17 @@ class Answer(TypedDict):
     citations: list[Citation]
 
 
+@dataclass(frozen=True)
+class CheckedAnswer:
+    answer: Answer
+    context: list[Chunk]
+    citation_check: Literal["valid", "invalid", "not_applicable", "not_checked"]
+
+
+class _InvalidCitationIDs(ValueError):
+    pass
+
+
 def _validate_response(raw: str, context: list[Chunk]) -> Answer:
     response = json.loads(raw)
     if not isinstance(response, dict) or set(response) != set(RESPONSE_SCHEMA["required"]):
@@ -54,9 +66,11 @@ def _validate_response(raw: str, context: list[Chunk]) -> Answer:
     if not isinstance(citation_ids, list) or any(
         type(number) is not int or not 1 <= number <= len(context) for number in citation_ids
     ):
-        raise ValueError("Invalid citation ID")
-    if len(set(citation_ids)) != len(citation_ids):
-        raise ValueError("Repeated citation ID")
+        raise _InvalidCitationIDs("Invalid citation ID")
+    if len(set(citation_ids)) != len(citation_ids) or (
+        response["status"] == "answered" and not citation_ids
+    ):
+        raise _InvalidCitationIDs("Missing or repeated citation ID")
 
     answer, missing = response["answer"], response["missing"]
     if response["status"] == "insufficient_evidence":
@@ -83,21 +97,25 @@ def _validate_response(raw: str, context: list[Chunk]) -> Answer:
     return Answer(status="answered", text=answer.strip(), citations=citations)
 
 
-def answer_question(
+def check_answer(
     question: str,
     hits: Sequence[Chunk],
     generate: Generate,
     *,
     context_chunks: int = DEFAULT_CONTEXT_CHUNKS,
-) -> Answer:
+) -> CheckedAnswer:
     if context_chunks < 1:
         raise ValueError("Количество фрагментов контекста должно быть положительным.")
     context = [hit for hit in hits if hit["text"].strip()][:context_chunks]
     if not context:
-        return Answer(
-            status="insufficient_evidence",
-            text="Поиск не нашёл фрагментов, по которым можно проверить ответ на вопрос.",
-            citations=[],
+        return CheckedAnswer(
+            Answer(
+                status="insufficient_evidence",
+                text="Поиск не нашёл фрагментов, по которым можно проверить ответ на вопрос.",
+                citations=[],
+            ),
+            context,
+            "not_applicable",
         )
 
     prompt = json.dumps(
@@ -113,20 +131,47 @@ def answer_question(
     try:
         raw = generate(SYSTEM_PROMPT, prompt)
     except ImportError:
-        return Answer(
-            status="model_error", text="Установи зависимости из requirements-rag.txt.", citations=[]
+        return CheckedAnswer(
+            Answer(
+                status="model_error",
+                text="Установи зависимости из requirements-rag.txt.",
+                citations=[],
+            ),
+            context,
+            "not_checked",
         )
     except Exception as error:
-        return Answer(
-            status="model_error",
-            text=f"Локальный Ollama не вернул ответ ({type(error).__name__}).",
-            citations=[],
+        return CheckedAnswer(
+            Answer(
+                status="model_error",
+                text=f"Локальный Ollama не вернул ответ ({type(error).__name__}).",
+                citations=[],
+            ),
+            context,
+            "not_checked",
         )
     try:
-        return _validate_response(raw, context)
-    except (TypeError, ValueError):
-        return Answer(
-            status="model_error",
-            text="Модель вернула ответ с недопустимой структурой или ссылкой.",
-            citations=[],
+        answer = _validate_response(raw, context)
+    except (TypeError, ValueError) as error:
+        return CheckedAnswer(
+            Answer(
+                status="model_error",
+                text="Модель вернула ответ с недопустимой структурой или ссылкой.",
+                citations=[],
+            ),
+            context,
+            "invalid" if isinstance(error, _InvalidCitationIDs) else "not_checked",
         )
+    return CheckedAnswer(
+        answer, context, "valid" if answer["status"] == "answered" else "not_applicable"
+    )
+
+
+def answer_question(
+    question: str,
+    hits: Sequence[Chunk],
+    generate: Generate,
+    *,
+    context_chunks: int = DEFAULT_CONTEXT_CHUNKS,
+) -> Answer:
+    return check_answer(question, hits, generate, context_chunks=context_chunks).answer

@@ -310,3 +310,23 @@ $python = '.\.venv\Scripts\python.exe'
 Пустая выдача обрабатывается без вызова модели. Соединения разрешены
 с локальным Ollama, а трассировка LangSmith отключена для генерации.
 [Документация ChatOllama](https://reference.langchain.com/python/langchain-ollama/langchain_ollama/chat_models/ChatOllama)
+
+### Проверка ответов на отладочной выборке
+
+```powershell
+& $python -X utf8 -m scripts.evaluate_answers .\local_results\corpus\chunks.jsonl .\local_results\evaluation\private\dev.jsonl --question-id dev-01 --question-id dev-06 --question-id dev-12 --device cuda
+```
+
+Каждый запуск создаёт каталог в `local_results/evaluation/private/rag_dev/`.
+`results.json` сохраняет настройки, контекст, ответы, покрытие эталонных
+локаторов и автоматическую проверку ID цитат. Для ответа с валидными
+ID ставится `valid`, для выдуманных ID — `invalid`. У отказа без цитат
+проверка имеет значение `not_applicable`. При ошибке вызова или
+некорректном JSON без проверяемого списка ID используется `not_checked`.
+
+После сверки с оригиналами в `manual_review.json` отдельно отметь
+фактическую корректность, поддержку утверждений процитированным текстом
+и обоснованность отказа. Замени `pending` на `pass`, `fail` или
+`not_applicable` и укажи причину в `notes`. Валидный ID проверяет
+привязку к контексту. Поддержку утверждения оценивай по тексту самой
+цитаты. Итоговая выборка хранится отдельно от этого прогона.
