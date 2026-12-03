@@ -274,3 +274,39 @@ $python = '.\.venv\Scripts\python.exe'
 Команда сохраняет настройки до первого запроса. Подробная выдача
 хранится локально в `local_results/evaluation/private/comparison_results.json`.
 Для этого сравнения использовалась отладочная выборка.
+
+## Ответы по документам через Ollama
+
+Установи зависимости RAG в окружение проекта. В отдельном терминале
+запусти локальный сервер Ollama с отключёнными облачными функциями.
+
+```powershell
+$python = '.\.venv\Scripts\python.exe'
+& $python -m pip install -r requirements-rag.txt
+$env:OLLAMA_NO_CLOUD = '1'
+ollama serve
+```
+
+В терминале для запросов загрузи модель, если её ещё нет.
+
+```powershell
+ollama pull qwen3:4b
+ollama list
+$python = '.\.venv\Scripts\python.exe'
+& $python -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример вопроса" --answer --device cuda
+```
+
+Поиск в режиме `--answer` по умолчанию использует E5 и передаёт модели
+до четырёх фрагментов. `--mode` позволяет выбрать другой режим поиска,
+а `--context-chunks` задаёт число фрагментов для ответа. Настройки Ollama
+можно переопределить флагами `--ollama-model` (по умолчанию `qwen3:4b`),
+`--ollama-url` (`http://localhost:11434`), `--ollama-timeout` (120 секунд)
+и `--ollama-context-tokens` (4096 токенов).
+
+Модель получает вопрос и пронумерованные свидетельства. CLI проверяет
+формат ответа и каждый ID цитаты, затем печатает источник и координаты
+из метаданных фрагмента. При недостатке сведений CLI показывает причину
+отказа. Ошибка вызова или некорректный ответ модели дают код выхода 2.
+Пустая выдача обрабатывается без вызова модели. Соединения разрешены
+с локальным Ollama, а трассировка LangSmith отключена для генерации.
+[Документация ChatOllama](https://reference.langchain.com/python/langchain-ollama/langchain_ollama/chat_models/ChatOllama)
