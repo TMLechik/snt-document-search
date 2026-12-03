@@ -1,0 +1,3 @@
+examples/demo/*.txt text eol=lf
+examples/demo/*.jsonl text eol=lf
+examples/demo/*.pdf binary

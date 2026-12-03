@@ -1,5 +1,6 @@
 import argparse
 from functools import partial
+from os import getenv
 
 from snt_search.chunks import Chunk
 from snt_search.search import Search
@@ -15,10 +16,16 @@ from snt_search.search.reranker import (
 
 
 def add_encoder_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--model", default=DEFAULT_MODEL, help="HF ID или каталог")
-    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
-    parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
-    parser.add_argument("--max-tokens", type=int, default=DEFAULT_MAX_TOKENS)
+    parser.add_argument(
+        "--model", default=getenv("SNT_E5_MODEL", DEFAULT_MODEL), help="HF ID или каталог",
+    )
+    parser.add_argument("--device", choices=("cpu", "cuda"), default=getenv("SNT_E5_DEVICE", "cpu"))
+    parser.add_argument(
+        "--batch-size", type=int, default=getenv("SNT_E5_BATCH_SIZE", DEFAULT_BATCH_SIZE),
+    )
+    parser.add_argument(
+        "--max-tokens", type=int, default=getenv("SNT_E5_MAX_TOKENS", DEFAULT_MAX_TOKENS),
+    )
 
 
 def add_reranker_options(parser: argparse.ArgumentParser) -> None:

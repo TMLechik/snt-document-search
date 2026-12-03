@@ -1,4 +1,5 @@
 import argparse
+from os import getenv
 from pathlib import Path
 
 import uvicorn
@@ -15,10 +16,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Запуск локального API поиска и ответов.")
     parser.add_argument(
         "corpus", nargs="?", type=Path,
-        default=LOCAL_RESULTS_DIR / "corpus" / "chunks.jsonl",
+        default=getenv("SNT_CORPUS", LOCAL_RESULTS_DIR / "corpus" / "chunks.jsonl"),
         help="Путь к chunks.jsonl",
     )
-    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--port", type=int, default=getenv("SNT_API_PORT", 8000))
     parser.add_argument("--mode", choices=("bm25", "dense", "hybrid", "rerank"), default="dense")
     add_encoder_options(parser)
     add_reranker_options(parser)
