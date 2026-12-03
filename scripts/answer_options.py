@@ -1,14 +1,22 @@
 import argparse
+from os import getenv
 
 from snt_search.rag.settings import RagSettings
 
 
 def add_answer_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--ollama-model", default=RagSettings.model)
-    parser.add_argument("--ollama-url", default=RagSettings.base_url)
-    parser.add_argument("--ollama-timeout", type=float, default=RagSettings.timeout)
-    parser.add_argument("--ollama-context-tokens", type=int, default=RagSettings.context_tokens)
-    parser.add_argument("--context-chunks", type=int, default=RagSettings.context_chunks)
+    parser.add_argument("--ollama-model", default=getenv("SNT_OLLAMA_MODEL", RagSettings.model))
+    parser.add_argument("--ollama-url", default=getenv("SNT_OLLAMA_URL", RagSettings.base_url))
+    parser.add_argument(
+        "--ollama-timeout", type=float, default=getenv("SNT_OLLAMA_TIMEOUT", RagSettings.timeout),
+    )
+    parser.add_argument(
+        "--ollama-context-tokens", type=int,
+        default=getenv("SNT_OLLAMA_CONTEXT_TOKENS", RagSettings.context_tokens),
+    )
+    parser.add_argument(
+        "--context-chunks", type=int, default=getenv("SNT_CONTEXT_CHUNKS", RagSettings.context_chunks),
+    )
 
 
 def answer_settings(args: argparse.Namespace) -> RagSettings:

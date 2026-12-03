@@ -16,6 +16,7 @@ def main() -> None:
     source.add_argument("--corpus-dir", type=Path, help="Corpus root with the usual subdirectories")
     source.add_argument("--transcript", type=Path, help="Path to a UTF-8 transcript")
     parser.add_argument("--pdf", type=Path, help="Path to a PDF to include")
+    parser.add_argument("--output", type=Path, help="Path to write the resulting chunks.jsonl")
     args = parser.parse_args()
 
     transcript_path = args.transcript
@@ -32,6 +33,7 @@ def main() -> None:
             _, pages = extract_pdf_pages(pdf_path)
             pdf_chunks = chunk_pdf_pages(pages)
             output_path = LOCAL_RESULTS_DIR / "corpus" / "chunks.jsonl"
+        output_path = args.output or output_path
         write_chunks(output_path, pdf_chunks + transcript_chunks)
     except UnicodeDecodeError:
         parser.exit(1, f"Transcript must be UTF-8: {transcript_path}\n")
