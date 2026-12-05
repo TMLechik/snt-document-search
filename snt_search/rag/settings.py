@@ -16,15 +16,16 @@ class RagSettings:
 
     def __post_init__(self) -> None:
         url = urlsplit(self.base_url)
+        compose_ollama = url.scheme == "http" and url.netloc == "ollama:11434"
         if (
             url.scheme not in ("http", "https")
-            or url.hostname not in ("localhost", "127.0.0.1", "::1")
+            or (url.hostname not in ("localhost", "127.0.0.1", "::1") and not compose_ollama)
             or url.username is not None
             or url.path not in ("", "/")
             or url.query
             or url.fragment
         ):
-            raise ValueError("Укажи адрес Ollama на localhost, 127.0.0.1 или ::1.")
+            raise ValueError("Укажи адрес Ollama на loopback или http://ollama:11434 в Docker Compose.")
         if url.port == 0:
             raise ValueError("Порт Ollama должен быть положительным.")
         if not self.model.strip() or self.model.strip().casefold().endswith(("-cloud", ":cloud")):
