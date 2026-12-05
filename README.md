@@ -695,3 +695,27 @@ python -X utf8 -m scripts.serve_mcp .\local_results\snt\chunks.jsonl --mode dens
 (`pdf` или `transcript`) и целый `top_k` от 1 до 3. Сервер передаёт
 сообщения протокола через stdout и выводит диагностику в stderr.
 Поиск работает без Ollama.
+
+## Проверка сохранённых ответов через LLM-as-a-Judge
+
+При работающем Ollama передай судье `results.json` от
+`scripts.evaluate_answers` или `scripts.evaluate_comparison` и корпус,
+на котором запускалась оценка. Подставь путь к сохранённому прогону.
+
+```powershell
+python -X utf8 -m scripts.evaluate_judge '.\local_results\evaluation\private\rag_dev\run-…\results.json' --corpus $env:SNT_CORPUS --ollama-model qwen3:4b
+```
+
+Судья получает вопрос, вывод, тексты цитат и эталоны по координатам.
+Он отдельно оценивает фактическую корректность, поддержку цитатами и
+обоснованность отказа. Для неприменимых осей возвращается
+`not_applicable`. У частичной сверки с отказом оценивается и сохранённая
+цитата. Автоматический результат проверки ID из прогона RAG хранится
+в отдельном поле `citation_ids_check`.
+
+Для сравнения с ручной оценкой передай `--manual-review` с JSON-списком
+записей. Каждая запись содержит `case_id` или `question_id` и поля
+`factual_correctness`, `citation_support`, `refusal_justification`
+со значениями `pass`, `fail` или `not_applicable`. Для сверки используй
+ID с режимом, например `cmp-01:agent`. Отчёт сохраняется в
+`local_results/evaluation/judge/`. Путь можно задать флагом `--output`.
