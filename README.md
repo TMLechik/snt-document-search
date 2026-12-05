@@ -37,32 +37,36 @@ Git сохраняет исходные байты, от которых зави
 
 ## Установка и запуск на Windows
 
-Для воспроизведения использовался Python 3.14 x64. Создай окружение и
-выбери сборку PyTorch для своей машины.
+Для воспроизведения использовался Python 3.14 x64. В PowerShell из корня
+проекта создай и активируй окружение.
 
 ```powershell
 py -3.14 -m venv .venv
+.\.venv\Scripts\Activate.ps1
 ```
+
+В каждом новом окне PowerShell снова выполни `.\.venv\Scripts\Activate.ps1`
+из корня проекта. Затем выбери сборку PyTorch для своей машины.
 
 CPU
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install torch==2.11.0+cpu --index-url https://download.pytorch.org/whl/cpu
+python -m pip install torch==2.11.0+cpu --index-url https://download.pytorch.org/whl/cpu
 ```
 
 NVIDIA CUDA 12.8
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install torch==2.11.0+cu128 --index-url https://download.pytorch.org/whl/cu128
+python -m pip install torch==2.11.0+cu128 --index-url https://download.pytorch.org/whl/cu128
 ```
 
 После выбора сборки установи общие зависимости, проверь окружение и
 создай локальный файл настроек.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m pip check
-.\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -v
+python -m pip install -r requirements.txt
+python -m pip check
+python -X utf8 -m unittest discover -s tests -v
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
@@ -71,27 +75,34 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 Для сборки PyTorch с CUDA можно задать `SNT_E5_DEVICE=cuda`. Флаги CLI
 имеют приоритет над настройками из файла.
 
-Скачай веса E5 по [команде ниже](#локальный-энкодер-e5) из обычного
-PowerShell. Затем открой оболочку с настройками проекта, собери корпус
-и проверь поиск.
+Скачай веса E5 по [команде ниже](#локальный-энкодер-e5) из PowerShell
+с активной `.venv` до загрузки `.env`. Затем открой оболочку с настройками
+проекта, собери корпус и проверь поиск.
 
 ```powershell
-.\.venv\Scripts\dotenv.exe run -- powershell.exe -NoLogo -NoProfile
+python -m dotenv run -- powershell.exe -NoLogo -NoProfile
 ```
 
 ```powershell
-& $env:SNT_PYTHON -X utf8 -m scripts.build_corpus --pdf $env:SNT_PDF --transcript $env:SNT_TRANSCRIPT --output $env:SNT_CORPUS
-& $env:SNT_PYTHON -X utf8 -m scripts.encode_corpus $env:SNT_CORPUS
-& $env:SNT_PYTHON -X utf8 -m scripts.search_bm25 $env:SNT_CORPUS 'ремонт дорог' --mode bm25 --source transcript --top-k 3
+python -X utf8 -m scripts.build_corpus --pdf $env:SNT_PDF --transcript $env:SNT_TRANSCRIPT --output $env:SNT_CORPUS
+python -X utf8 -m scripts.encode_corpus $env:SNT_CORPUS
+python -X utf8 -m scripts.search_bm25 $env:SNT_CORPUS 'ремонт дорог' --mode bm25 --source transcript --top-k 3
 ```
 
 ### FastAPI
 
 Для ответов подготовь [локальный Ollama](#ответы-по-документам-через-ollama).
-Запусти API в отдельном терминале из корня проекта.
+В отдельном терминале из корня проекта активируй окружение и загрузи `.env`.
 
 ```powershell
-.\.venv\Scripts\dotenv.exe run -- .\.venv\Scripts\python.exe -X utf8 -m scripts.serve_api
+.\.venv\Scripts\Activate.ps1
+python -m dotenv run -- powershell.exe -NoLogo -NoProfile
+```
+
+В открывшейся оболочке запусти API.
+
+```powershell
+python -X utf8 -m scripts.serve_api
 ```
 
 Когда запустится Uvicorn, открой [страницу проверки API](http://127.0.0.1:8000/docs)
@@ -266,8 +277,8 @@ python -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evalu
 `--model` также принимает путь к каталогу с весами в формате Safetensors.
 
 ```powershell
-& .\.venv\Scripts\hf.exe download intfloat/multilingual-e5-small config.json model.safetensors tokenizer.json tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model
-.\.venv\Scripts\python.exe -X utf8 -m scripts.encode_corpus .\local_results\snt\chunks.jsonl --device cuda --batch-size 16 --max-tokens 512
+hf download intfloat/multilingual-e5-small config.json model.safetensors tokenizer.json tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model
+python -X utf8 -m scripts.encode_corpus .\local_results\snt\chunks.jsonl --device cuda --batch-size 16 --max-tokens 512
 ```
 
 Энкодер читает файлы модели локально. Он добавляет префикс `passage: ` к
@@ -293,8 +304,8 @@ python -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evalu
 При равенстве оценок порядок определяется `chunk_id`.
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m scripts.search_bm25 .\local_results\snt\chunks.jsonl "пример запроса" --mode dense --source pdf --device cuda --batch-size 16 --max-tokens 512
-.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evaluation\snt\dev_expanded.jsonl --mode both --device cuda --batch-size 16 --max-tokens 512
+python -X utf8 -m scripts.search_bm25 .\local_results\snt\chunks.jsonl "пример запроса" --mode dense --source pdf --device cuda --batch-size 16 --max-tokens 512
+python -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evaluation\snt\dev_expanded.jsonl --mode both --device cuda --batch-size 16 --max-tokens 512
 ```
 
 В режиме `both` оба метода оцениваются на одном корпусе и одной разметке по
@@ -311,8 +322,8 @@ python -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evalu
 `--top-k`. [Статья о RRF](https://cormack.uwaterloo.ca/cormack/cormacksigir09-rrf.pdf)
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m scripts.search_bm25 .\local_results\snt\chunks.jsonl "пример запроса" --mode hybrid --source pdf --top-k 5 --device cuda --batch-size 16 --max-tokens 512
-.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evaluation\snt\dev_expanded.jsonl --mode all --device cuda --batch-size 16 --max-tokens 512
+python -X utf8 -m scripts.search_bm25 .\local_results\snt\chunks.jsonl "пример запроса" --mode hybrid --source pdf --top-k 5 --device cuda --batch-size 16 --max-tokens 512
+python -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evaluation\snt\dev_expanded.jsonl --mode all --device cuda --batch-size 16 --max-tokens 512
 ```
 
 `--mode all` сравнивает BM25, E5 и RRF на одной разметке по Recall@4 и Recall@5.
@@ -324,7 +335,7 @@ python -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evalu
 модели из кэша и уже установленные Transformers и PyTorch.
 
 ```powershell
-& .\.venv\Scripts\hf.exe download BAAI/bge-reranker-v2-m3 config.json model.safetensors tokenizer.json tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model --max-workers 1
+hf download BAAI/bge-reranker-v2-m3 config.json model.safetensors tokenizer.json tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model --max-workers 1
 ```
 
 В режиме `rerank` модель оценивает пары «запрос — фрагмент» для первых
@@ -335,8 +346,8 @@ python -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evalu
 оценках сохраняется порядок RRF. [Карточка модели](https://huggingface.co/BAAI/bge-reranker-v2-m3)
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m scripts.search_bm25 .\local_results\snt\chunks.jsonl "пример запроса" --mode rerank --device cuda --rerank-top-n 20 --rerank-batch-size 4
-.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evaluation\snt\dev_expanded.jsonl --mode rerank --device cuda --rerank-top-n 20 --rerank-batch-size 4
+python -X utf8 -m scripts.search_bm25 .\local_results\snt\chunks.jsonl "пример запроса" --mode rerank --device cuda --rerank-top-n 20 --rerank-batch-size 4
+python -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evaluation\snt\dev_expanded.jsonl --mode rerank --device cuda --rerank-top-n 20 --rerank-batch-size 4
 ```
 
 ## Результаты на реальном корпусе СНТ
@@ -393,10 +404,10 @@ E5 показал **Recall@4 92,86%** и **Recall@5 92,86%**. Обе метри�
 `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e`.
 
 ```powershell
-& $env:SNT_PYTHON -X utf8 -m scripts.build_corpus --pdf $env:SNT_PDF --transcript $env:SNT_TRANSCRIPT --output $env:SNT_CORPUS
-& $env:SNT_PYTHON -X utf8 -m scripts.encode_corpus $env:SNT_CORPUS
-& $env:SNT_PYTHON -X utf8 -m scripts.compare_retrieval $env:SNT_CORPUS $env:SNT_QUESTIONS
-& $env:SNT_PYTHON -X utf8 -m scripts.evaluate_bm25 $env:SNT_CORPUS $env:SNT_HELD_OUT --mode dense
+python -X utf8 -m scripts.build_corpus --pdf $env:SNT_PDF --transcript $env:SNT_TRANSCRIPT --output $env:SNT_CORPUS
+python -X utf8 -m scripts.encode_corpus $env:SNT_CORPUS
+python -X utf8 -m scripts.compare_retrieval $env:SNT_CORPUS $env:SNT_QUESTIONS
+python -X utf8 -m scripts.evaluate_bm25 $env:SNT_CORPUS $env:SNT_HELD_OUT --mode dense
 ```
 
 `compare_retrieval` сохраняет настройки до первого запроса. Каждый
@@ -406,22 +417,28 @@ E5 показал **Recall@4 92,86%** и **Recall@5 92,86%**. Обе метри�
 ## Ответы по документам через Ollama
 
 Установи [Ollama для Windows](https://ollama.com/download/windows).
-В отдельном терминале открой оболочку с `.env` и запусти локальный сервер.
+В отдельном терминале из корня проекта запусти локальный сервер.
 Для переносной установки задай путь к исполняемому файлу в
 `SNT_OLLAMA_EXE`, а путь к каталогу моделей в `OLLAMA_MODELS`.
 
 ```powershell
-.\.venv\Scripts\dotenv.exe run -- powershell.exe -NoLogo -NoProfile
+.\.venv\Scripts\Activate.ps1
+python -m dotenv run -- powershell.exe -NoLogo -NoProfile
+```
+
+В открывшейся оболочке запусти Ollama.
+
+```powershell
 & $env:SNT_OLLAMA_EXE serve
 ```
 
-В другом терминале с `.env` загрузи модель, если её ещё нет, и проверь
-ответ по расшифровке.
+В другом терминале с активной `.venv` и загруженным `.env` загрузи модель,
+если её ещё нет, и проверь ответ по расшифровке.
 
 ```powershell
 & $env:SNT_OLLAMA_EXE pull $env:SNT_OLLAMA_MODEL
 & $env:SNT_OLLAMA_EXE list
-& $env:SNT_PYTHON -X utf8 -m scripts.search_bm25 $env:SNT_CORPUS 'Какую сумму назвали в отчёте на собрании за выполненный ремонт дорог?' --answer --source transcript
+python -X utf8 -m scripts.search_bm25 $env:SNT_CORPUS 'Какую сумму назвали в отчёте на собрании за выполненный ремонт дорог?' --answer --source transcript
 ```
 
 Поиск в режиме `--answer` по умолчанию использует E5 и передаёт модели
@@ -442,7 +459,7 @@ E5 показал **Recall@4 92,86%** и **Recall@5 92,86%**. Обе метри�
 ### Проверка ответов на отладочной выборке
 
 ```powershell
-& $env:SNT_PYTHON -X utf8 -m scripts.evaluate_answers $env:SNT_CORPUS $env:SNT_QUESTIONS --question-id dev-01 --question-id dev-06 --question-id dev-12
+python -X utf8 -m scripts.evaluate_answers $env:SNT_CORPUS $env:SNT_QUESTIONS --question-id dev-01 --question-id dev-06 --question-id dev-12
 ```
 
 Каждый запуск создаёт каталог в `local_results/evaluation/private/rag_dev/`.
