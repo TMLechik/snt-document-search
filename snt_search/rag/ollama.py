@@ -4,8 +4,14 @@ from .answer import RESPONSE_SCHEMA, Generate
 from .settings import RagSettings
 
 
+ANSWER_MAX_TOKENS = 240
+
+
 def make_ollama_chat(
-    settings: RagSettings, *, response_schema: dict[str, object] | None = None, num_predict: int = 240
+    settings: RagSettings,
+    *,
+    response_schema: dict[str, object] | None = None,
+    num_predict: int = ANSWER_MAX_TOKENS,
 ):
     from langchain_ollama import ChatOllama
 

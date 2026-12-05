@@ -5,6 +5,7 @@ from unittest.mock import Mock, call
 
 from langchain_core.messages import AIMessage, ToolMessage
 
+from snt_search.rag.comparison import validate_comparison_response
 from snt_search.rag.comparison_agent import MAX_TOOL_CALLS, TOOL_NAME, compare_with_agent
 
 from tests.test_comparison import PDF, TRANSCRIPT, model_output
@@ -21,6 +22,56 @@ def tool_call(number, source, *, query="кандидатура", top_k=1, name=T
 
 
 class ComparisonAgentTests(unittest.TestCase):
+    def test_explicit_clause_filters_before_ranking_its_fragments(self):
+        question = "Подп. № 7.4.2 устава. Кто утверждает кандидатуру?"
+        direct = {
+            **PDF, "text": "Общее собрание утверждает кандидатуру.",
+            "coordinates": {"page_number": 2, "clause": "7.4.2"},
+        }
+        unrelated = [
+            {**direct, "chunk_id": f"other-{index}", "text": "Срок полномочий составляет два года."}
+            for index in range(3)
+        ]
+        neighbor = {**direct, "chunk_id": "neighbor", "coordinates": {"page_number": 2, "clause": "7.4.21"}}
+        search = Mock(return_value=[TRANSCRIPT])
+        plan = Mock(return_value=AIMessage(content="Готово."))
+        trace = []
+        result = compare_with_agent(
+            question, search, plan, Mock(return_value=model_output("matches", [1], [4], "decision")),
+            corpus=[neighbor, *unrelated, direct], on_tool_call=trace.append,
+        )
+        search.assert_called_once_with(question, 3, "transcript")
+        self.assertEqual(len(trace), 2)
+        self.assertEqual(trace[0]["chunk_ids"], [PDF["chunk_id"], "other-0", "other-1"])
+        self.assertEqual(trace[1]["chunk_ids"], [TRANSCRIPT["chunk_id"]])
+        self.assertEqual(result["status"], "matches")
+        self.assertEqual(result["evidence"]["pdf"][0]["coordinates"]["clause"], "7.4.2")
+
+    def test_missing_clause_keeps_relevant_transcript(self):
+        question = "Обсудили ли на собрании правило из пункта 11.6 устава?"
+        search = Mock(return_value=[TRANSCRIPT])
+        result = compare_with_agent(
+            question, search, Mock(return_value=AIMessage(content="Готово.")),
+            Mock(return_value=model_output("matches", [], [1], "decision")), corpus=[PDF],
+        )
+        search.assert_called_once_with(question, 3, "transcript")
+        self.assertEqual(result["status"], "insufficient_evidence")
+        self.assertIn("11.6", result["explanation"])
+        self.assertEqual(result["evidence"]["pdf"], [])
+        self.assertEqual(result["evidence"]["transcript"][0]["chunk_id"], TRANSCRIPT["chunk_id"])
+
+    def test_adjacent_clause_cannot_support_a_conclusive_verdict(self):
+        for verdict in ("differs", "matches"):
+            with self.subTest(verdict=verdict):
+                result = validate_comparison_response(
+                    model_output(verdict, [1], [2], "decision"),
+                    {1: PDF, 2: TRANSCRIPT}, {}, required_clauses=("3.2",),
+                )
+                self.assertEqual(result["status"], "insufficient_evidence")
+                self.assertIn("3.2", result["explanation"])
+                self.assertEqual(result["evidence"]["pdf"], [])
+                self.assertEqual(result["evidence"]["transcript"][0]["chunk_id"], TRANSCRIPT["chunk_id"])
+
     def test_batch_uses_model_queries_and_preserves_citations(self):
         search = Mock(side_effect=[[PDF], [TRANSCRIPT]])
         plan = Mock(side_effect=[

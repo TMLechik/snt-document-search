@@ -12,6 +12,14 @@ from .answer_options import add_answer_options, answer_settings
 from .retrieval_options import add_encoder_options, add_reranker_options, make_searches
 
 
+def comparison_source_paths(corpus_dir: Path) -> dict[str, Path]:
+    originals = (
+        corpus_dir / "regulation" / "Ustav.pdf",
+        corpus_dir / "transcript_of_meetings" / "2026" / "audio.txt",
+    )
+    return {sha256(path.read_bytes()).hexdigest(): path for path in originals if path.is_file()}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Сверка устава и расшифровки по одному вопросу.")
     parser.add_argument("corpus", type=Path, help="Путь к chunks.jsonl")
@@ -38,12 +46,9 @@ def main() -> None:
 
     try:
         settings = answer_settings(args)
-        search = make_searches(load_chunks(args.corpus), (args.mode,), args)[args.mode]
-        originals = (
-            args.corpus_dir / "regulation" / "Ustav.pdf",
-            args.corpus_dir / "transcript_of_meetings" / "2026" / "audio.txt",
-        )
-        source_paths = {sha256(path.read_bytes()).hexdigest(): path for path in originals if path.is_file()}
+        corpus = load_chunks(args.corpus)
+        search = make_searches(corpus, (args.mode,), args)[args.mode]
+        source_paths = comparison_source_paths(args.corpus_dir)
         generate = make_ollama_generator(settings, response_schema=COMPARISON_SCHEMA)
         if args.agent:
             from snt_search.rag.comparison_agent import ToolAttempt, compare_with_agent, make_ollama_planner
@@ -52,7 +57,7 @@ def main() -> None:
                 print(json.dumps(attempt, ensure_ascii=False), file=sys.stderr)
 
             result = compare_with_agent(
-                args.question, search, make_ollama_planner(settings), generate, source_paths=source_paths,
+                args.question, search, make_ollama_planner(settings), generate, corpus=corpus, source_paths=source_paths,
                 on_tool_call=trace if args.trace_tools else None,
             )
         else:
