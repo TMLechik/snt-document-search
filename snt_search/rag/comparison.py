@@ -76,6 +76,15 @@ class Comparison(TypedDict):
     evidence: dict[Source, list[ComparisonEvidence]]
 
 
+def empty_comparison(
+    status: Literal["insufficient_evidence", "model_error"], explanation: str
+) -> Comparison:
+    return Comparison(
+        status=status, explanation=explanation,
+        transcript_kind=None, evidence={"pdf": [], "transcript": []},
+    )
+
+
 def _original_link(chunk: Chunk, source_paths: Mapping[str, Path]) -> str | None:
     path = source_paths.get(chunk["source_id"])
     if path is None:
@@ -91,7 +100,7 @@ def _original_link(chunk: Chunk, source_paths: Mapping[str, Path]) -> str | None
     return path.as_posix()
 
 
-def _position(chunk: Chunk) -> int:
+def original_position(chunk: Chunk) -> int:
     key = "page_number" if chunk["source_type"] == "pdf" else "line_start"
     value = chunk["coordinates"].get(key)
     return value if isinstance(value, int) else 0
@@ -117,7 +126,7 @@ def _select_evidence(
     return selected
 
 
-def _validate_response(
+def validate_comparison_response(
     raw: str, context: dict[int, Chunk], source_paths: Mapping[str, Path]
 ) -> Comparison:
     response = json.loads(raw)
@@ -154,16 +163,20 @@ def _validate_response(
     )
 
 
-def _payload(question: str, context: dict[int, Chunk]) -> str:
+def evidence_payload(context: Mapping[int, Chunk]) -> list[dict[str, object]]:
+    return [
+        {
+            "id": number, "source_type": hit["source_type"],
+            "coordinates": hit["coordinates"], "text": hit["text"],
+        }
+        for number, hit in context.items()
+    ]
+
+
+def comparison_payload(question: str, context: Mapping[int, Chunk]) -> str:
     return json.dumps({
         "question": question,
-        "evidence": [
-            {
-                "id": number, "source_type": hit["source_type"],
-                "coordinates": hit["coordinates"], "text": hit["text"],
-            }
-            for number, hit in context.items()
-        ],
+        "evidence": evidence_payload(context),
     }, ensure_ascii=False)
 
 
@@ -185,12 +198,10 @@ def compare_documents(
     for source in SOURCES:
         hits = search(queries.get(source, question), per_source, source)[:per_source]
         source_hits = [hit for hit in hits if hit["source_type"] == source and hit["text"].strip()]
-        chunks.extend(sorted(source_hits, key=_position))
+        chunks.extend(sorted(source_hits, key=original_position))
     if not chunks:
-        return Comparison(
-            status="insufficient_evidence",
-            explanation="Поиск не нашёл фрагментов устава и расшифровки для сверки.",
-            transcript_kind=None, evidence={"pdf": [], "transcript": []},
+        return empty_comparison(
+            "insufficient_evidence", "Поиск не нашёл фрагментов устава и расшифровки для сверки.",
         )
 
     paths = source_paths or {}
@@ -198,8 +209,8 @@ def compare_documents(
     pdf_context = {number: hit for number, hit in context.items() if hit["source_type"] == "pdf"}
     try:
         if pdf_context:
-            rule = _validate_response(
-                generate(RULE_PROMPT, _payload(question, pdf_context)), pdf_context, paths,
+            rule = validate_comparison_response(
+                generate(RULE_PROMPT, comparison_payload(question, pdf_context)), pdf_context, paths,
             )
             accepted = {item["id"] for item in rule["evidence"]["pdf"]}
             context = dict(enumerate((
@@ -208,15 +219,13 @@ def compare_documents(
             ), 1))
             if not any(hit["source_type"] == "transcript" for hit in context.values()):
                 return rule
-        raw = generate(SYSTEM_PROMPT, _payload(question, context))
-        return _validate_response(raw, context, paths)
+        raw = generate(SYSTEM_PROMPT, comparison_payload(question, context))
+        return validate_comparison_response(raw, context, paths)
     except (TypeError, ValueError):
-        return Comparison(
-            status="model_error", explanation="Модель вернула недопустимую структуру или ID цитаты.",
-            transcript_kind=None, evidence={"pdf": [], "transcript": []},
+        return empty_comparison(
+            "model_error", "Модель вернула недопустимую структуру или ID цитаты.",
         )
     except Exception as error:
-        return Comparison(
-            status="model_error", explanation=f"Локальный Ollama не вернул ответ ({type(error).__name__}).",
-            transcript_kind=None, evidence={"pdf": [], "transcript": []},
+        return empty_comparison(
+            "model_error", f"Локальный Ollama не вернул ответ ({type(error).__name__}).",
         )

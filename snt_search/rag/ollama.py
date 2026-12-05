@@ -4,28 +4,34 @@ from .answer import RESPONSE_SCHEMA, Generate
 from .settings import RagSettings
 
 
+def make_ollama_chat(
+    settings: RagSettings, *, response_schema: dict[str, object] | None = None, num_predict: int = 240
+):
+    from langchain_ollama import ChatOllama
+
+    return ChatOllama(
+        model=settings.model,
+        base_url=settings.base_url,
+        num_ctx=settings.context_tokens,
+        num_predict=num_predict,
+        temperature=0,
+        reasoning=False,
+        format=response_schema,
+        cache=False,
+        client_kwargs={
+            "timeout": settings.timeout,
+            "trust_env": False,
+            "follow_redirects": False,
+        },
+    )
+
+
 def make_ollama_generator(
     settings: RagSettings, *, response_schema: dict[str, object] = RESPONSE_SCHEMA
 ) -> Generate:
     @cache
     def load_model():
-        from langchain_ollama import ChatOllama
-
-        return ChatOllama(
-            model=settings.model,
-            base_url=settings.base_url,
-            num_ctx=settings.context_tokens,
-            num_predict=240,
-            temperature=0,
-            reasoning=False,
-            format=response_schema,
-            cache=False,
-            client_kwargs={
-                "timeout": settings.timeout,
-                "trust_env": False,
-                "follow_redirects": False,
-            },
-        )
+        return make_ollama_chat(settings, response_schema=response_schema)
 
     def generate(system_prompt: str, user_prompt: str) -> str:
         from langsmith import tracing_context

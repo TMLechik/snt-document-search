@@ -1,0 +1,117 @@
+import json
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, call
+
+from langchain_core.messages import AIMessage, ToolMessage
+
+from snt_search.rag.comparison_agent import MAX_TOOL_CALLS, TOOL_NAME, compare_with_agent
+
+from tests.test_comparison import PDF, TRANSCRIPT, model_output
+
+
+QUESTION = "Кто утвердил кандидатуру?"
+
+
+def tool_call(number, source, *, query="кандидатура", top_k=1, name=TOOL_NAME):
+    return {
+        "id": str(number), "name": name,
+        "args": {"query": query, "source": source, "top_k": top_k},
+    }
+
+
+class ComparisonAgentTests(unittest.TestCase):
+    def test_batch_uses_model_queries_and_preserves_citations(self):
+        search = Mock(side_effect=[[PDF], [TRANSCRIPT]])
+        plan = Mock(side_effect=[
+            AIMessage(content="", tool_calls=[
+                tool_call(1, "pdf", query="порядок избрания"),
+                tool_call(2, "transcript", query="кандидатуру утвердили", top_k=2),
+            ]),
+            AIMessage(content="Достаточно сведений."),
+        ])
+        generate = Mock(return_value=model_output("matches", [1], [2], "decision"))
+        trace = []
+        result = compare_with_agent(
+            QUESTION, search, plan, generate, on_tool_call=trace.append,
+            source_paths={"charter": Path("charter.pdf"), "meeting": Path("meeting.txt")},
+        )
+
+        self.assertEqual(search.call_args_list, [
+            call("порядок избрания", 1, "pdf"), call("кандидатуру утвердили", 2, "transcript"),
+        ])
+        messages = plan.call_args.args[0]
+        self.assertTrue(all(isinstance(message, ToolMessage) for message in messages[-2:]))
+        self.assertEqual([message.tool_call_id for message in messages[-2:]], ["1", "2"])
+        self.assertEqual([attempt["name"] for attempt in trace], [TOOL_NAME, TOOL_NAME])
+        self.assertEqual(result["status"], "matches")
+        for source, chunk, link in (
+            ("pdf", PDF, "charter.pdf#page=2"),
+            ("transcript", TRANSCRIPT, "meeting.txt#L3-L4"),
+        ):
+            citation, = result["evidence"][source]
+            self.assertEqual(citation["chunk_id"], chunk["chunk_id"])
+            self.assertEqual(citation["coordinates"], chunk["coordinates"])
+            self.assertEqual(citation["original"], link)
+
+    def test_invalid_args_use_budget_and_only_allowed_calls_reach_search(self):
+        search = Mock(return_value=[])
+        plan = Mock(side_effect=[
+            AIMessage(content="", tool_calls=[tool_call(1, "audio")]),
+            AIMessage(content="", tool_calls=[
+                tool_call(2, "pdf", top_k=99),
+                tool_call(3, "pdf", name="other_tool"),
+                tool_call(4, "transcript"),
+                tool_call(5, "pdf"),
+            ]),
+        ])
+        generate = Mock()
+        trace = []
+        result = compare_with_agent(QUESTION, search, plan, generate, on_tool_call=trace.append)
+        self.assertEqual(plan.call_count, 2)
+        self.assertEqual(len([attempt for attempt in trace if attempt["status"] != "limit_exceeded"]), MAX_TOOL_CALLS)
+        self.assertEqual([attempt["status"] for attempt in trace], [
+            "invalid_arguments", "invalid_arguments", "invalid_arguments", "searched", "limit_exceeded",
+        ])
+        self.assertIn("error", json.loads(plan.call_args.args[0][-1].content))
+        search.assert_called_once_with("кандидатура", 1, "transcript")
+        generate.assert_not_called()
+        self.assertEqual(result["status"], "insufficient_evidence")
+
+    def test_limit_applies_to_one_message_and_deduplicates_evidence(self):
+        search = Mock(return_value=[PDF])
+        plan = Mock(return_value=AIMessage(
+            content="", tool_calls=[tool_call(i, "pdf") for i in range(1, MAX_TOOL_CALLS + 2)],
+        ))
+        generate = Mock(return_value=model_output("matches", [1], [], None))
+        result = compare_with_agent(QUESTION, search, plan, generate)
+        self.assertEqual(search.call_count, MAX_TOOL_CALLS)
+        plan.assert_called_once()
+        generate.assert_called_once()
+        self.assertEqual(len(json.loads(generate.call_args.args[1])["evidence"]), 1)
+        self.assertEqual(result["status"], "insufficient_evidence")
+        self.assertEqual(result["evidence"]["pdf"][0]["chunk_id"], PDF["chunk_id"])
+
+    def test_rejects_nonexistent_and_wrong_source_citations(self):
+        for ids in ([99], [2]):
+            with self.subTest(ids=ids):
+                result = compare_with_agent(
+                    QUESTION, Mock(side_effect=[[PDF], [TRANSCRIPT]]),
+                    Mock(side_effect=[
+                        AIMessage(content="", tool_calls=[tool_call(1, "pdf"), tool_call(2, "transcript")]),
+                        AIMessage(content="Готово."),
+                    ]),
+                    Mock(return_value=model_output("matches", ids, [2], "decision")),
+                )
+                self.assertEqual(result["status"], "model_error")
+                self.assertEqual(result["evidence"], {"pdf": [], "transcript": []})
+
+    def test_truncated_first_model_reply_is_a_model_error(self):
+        search, generate = Mock(), Mock()
+        plan = Mock(return_value=AIMessage(
+            content="Сейчас сформулирую запрос", response_metadata={"done_reason": "length"},
+        ))
+        result = compare_with_agent(QUESTION, search, plan, generate)
+        self.assertEqual(result["status"], "model_error")
+        search.assert_not_called()
+        generate.assert_not_called()
