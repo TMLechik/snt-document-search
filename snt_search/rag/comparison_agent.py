@@ -12,11 +12,11 @@ from langsmith import tracing_context
 from snt_search.chunks import Chunk
 from snt_search.search import Search, SearchResult
 from snt_search.search.bm25 import search as search_bm25
+from snt_search.search.tool_arguments import MAX_QUERY_LENGTH, MAX_TOP_K, SOURCES, TOOL_NAME, search_arguments
 
 from .answer import Generate
 from .comparison import (
     RULE_PROMPT,
-    SOURCES,
     SYSTEM_PROMPT,
     Comparison,
     comparison_payload,
@@ -30,10 +30,7 @@ from .settings import RagSettings
 
 
 MAX_TOOL_CALLS = 4
-MAX_TOP_K = 3
-MAX_QUERY_LENGTH = 500
 PLANNING_MAX_TOKENS = 1024
-TOOL_NAME = "search_documents"
 CLAUSE_REFERENCE = re.compile(
     r"(?<!\w)(?:(?:под)?пункт(?:а|е|у|ом)?\b|(?:под)?п\.)\s*(?:№\s*)?"
     r"([0-9]+(?:\.[0-9]+)*)(?!\w|\.\d)"
@@ -107,18 +104,6 @@ def make_ollama_planner(settings: RagSettings) -> Plan:
         return load_model().invoke(messages)
 
     return plan
-
-
-def _search_arguments(args: object) -> tuple[str, str, int] | None:
-    if not isinstance(args, dict) or set(args) != {"query", "source", "top_k"}:
-        return None
-    query, source, top_k = args["query"], args["source"], args["top_k"]
-    if (
-        not isinstance(query, str) or not query.strip() or len(query) > MAX_QUERY_LENGTH
-        or source not in SOURCES or type(top_k) is not int or not 1 <= top_k <= MAX_TOP_K
-    ):
-        return None
-    return query.strip(), source, top_k
 
 
 def _search_clause_chunks(candidates: list[Chunk], query: str, top_k: int) -> list[SearchResult]:
@@ -208,7 +193,7 @@ def compare_with_agent(
             if index >= remaining:
                 status = "limit_exceeded"
                 error = "Лимит вызовов исчерпан."
-            elif name != TOOL_NAME or (search_args := _search_arguments(args)) is None:
+            elif name != TOOL_NAME or (search_args := search_arguments(args)) is None:
                 status = "invalid_arguments"
                 error = (
                     f"Вызови {TOOL_NAME}: непустой query до {MAX_QUERY_LENGTH} символов, "
