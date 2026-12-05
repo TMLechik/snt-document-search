@@ -5,14 +5,13 @@ from typing import Literal, TypedDict
 
 from snt_search.chunks import Chunk
 from snt_search.search import Search
+from snt_search.search.tool_arguments import SOURCES, Source
 
 from .answer import Citation, Generate
 
 
-Source = Literal["pdf", "transcript"]
 Verdict = Literal["matches", "differs", "insufficient_evidence"]
 TranscriptKind = Literal["decision", "discussion", "statement"]
-SOURCES: tuple[Source, ...] = ("pdf", "transcript")
 DEFAULT_PER_SOURCE = 3
 SOURCE_NAMES = {"pdf": "из устава", "transcript": "из расшифровки"}
 VERDICTS = ("matches", "differs", "insufficient_evidence")

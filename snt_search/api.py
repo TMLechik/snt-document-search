@@ -8,6 +8,7 @@ from snt_search.rag.answer import Generate, answer_question
 from snt_search.rag.settings import DEFAULT_CONTEXT_CHUNKS
 from snt_search.search import Search
 from snt_search.search.bm25 import tokenize
+from snt_search.search.schema import Origin, SearchResponse
 
 
 class QuestionRequest(BaseModel):
@@ -28,22 +29,6 @@ class QuestionRequest(BaseModel):
 
 class SearchRequest(QuestionRequest):
     top_k: int = Field(default=5, ge=1, le=50, strict=True)
-
-
-class Origin(BaseModel):
-    chunk_id: str
-    source_id: str
-    source_type: str
-    coordinates: dict[str, int | str | None]
-
-
-class SearchHit(Origin):
-    text: str
-    score: float
-
-
-class SearchResponse(BaseModel):
-    results: list[SearchHit]
 
 
 class CitationResponse(Origin):
