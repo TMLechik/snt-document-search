@@ -4,7 +4,9 @@ from .answer import RESPONSE_SCHEMA, Generate
 from .settings import RagSettings
 
 
-def make_ollama_generator(settings: RagSettings) -> Generate:
+def make_ollama_generator(
+    settings: RagSettings, *, response_schema: dict[str, object] = RESPONSE_SCHEMA
+) -> Generate:
     @cache
     def load_model():
         from langchain_ollama import ChatOllama
@@ -16,7 +18,7 @@ def make_ollama_generator(settings: RagSettings) -> Generate:
             num_predict=240,
             temperature=0,
             reasoning=False,
-            format=RESPONSE_SCHEMA,
+            format=response_schema,
             cache=False,
             client_kwargs={
                 "timeout": settings.timeout,
