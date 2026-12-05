@@ -33,11 +33,12 @@ def make_ollama_chat(
 
 
 def make_ollama_generator(
-    settings: RagSettings, *, response_schema: dict[str, object] = RESPONSE_SCHEMA
+    settings: RagSettings, *, response_schema: dict[str, object] = RESPONSE_SCHEMA,
+    num_predict: int = ANSWER_MAX_TOKENS,
 ) -> Generate:
     @cache
     def load_model():
-        return make_ollama_chat(settings, response_schema=response_schema)
+        return make_ollama_chat(settings, response_schema=response_schema, num_predict=num_predict)
 
     def generate(system_prompt: str, user_prompt: str) -> str:
         from langsmith import tracing_context
