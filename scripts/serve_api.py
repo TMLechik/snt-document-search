@@ -19,6 +19,7 @@ def main() -> None:
         default=getenv("SNT_CORPUS", LOCAL_RESULTS_DIR / "corpus" / "chunks.jsonl"),
         help="Путь к chunks.jsonl",
     )
+    parser.add_argument("--host", default=getenv("SNT_API_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=getenv("SNT_API_PORT", 8000))
     parser.add_argument("--mode", choices=("bm25", "dense", "hybrid", "rerank"), default="dense")
     add_encoder_options(parser)
@@ -36,7 +37,7 @@ def main() -> None:
         parser.exit(2, f"Ошибка запуска API: {error}\n")
 
     app = create_app(search, generate, context_chunks=settings.context_chunks)
-    uvicorn.run(app, host="127.0.0.1", port=args.port)
+    uvicorn.run(app, host=args.host, port=args.port)
 
 
 if __name__ == "__main__":

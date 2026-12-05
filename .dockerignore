@@ -1,0 +1,6 @@
+# Include only the dependency manifest and Python source.
+**
+!requirements.txt
+!scripts/**/*.py
+!snt_search/**/*.py
+!tests/**/*.py

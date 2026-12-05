@@ -1,0 +1,94 @@
+x-model: &ollama-model qwen3:4b
+
+x-app: &app
+  image: snt-document-search:local
+  build: .
+  environment:
+    SNT_CORPUS: /app/local_results/snt/chunks.jsonl
+    SNT_E5_MODEL: /models/huggingface/e5
+    SNT_E5_DEVICE: cpu
+    SNT_API_HOST: 0.0.0.0
+    SNT_OLLAMA_MODEL: *ollama-model
+    SNT_OLLAMA_URL: http://ollama:11434
+    HF_HOME: /models/huggingface
+    HF_HUB_OFFLINE: "1"
+  volumes:
+    - ./documents:/app/documents:ro
+    - ./evaluation/snt:/app/evaluation/snt:ro
+    - corpus:/app/local_results
+    - huggingface:/models/huggingface
+
+services:
+  ollama:
+    image: ollama/ollama:0.40.19
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "OLLAMA_HOST=http://127.0.0.1:11434 ollama list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  ollama-model:
+    image: ollama/ollama:0.40.19
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      SNT_OLLAMA_MODEL: *ollama-model
+    depends_on:
+      ollama:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        if ollama show "$$SNT_OLLAMA_MODEL" >/dev/null 2>&1; then
+            echo "Ollama model already available: $$SNT_OLLAMA_MODEL"
+        else
+            ollama pull "$$SNT_OLLAMA_MODEL" || {
+                echo "Failed to download Ollama model: $$SNT_OLLAMA_MODEL" >&2
+                exit 1
+            }
+        fi
+
+  prepare:
+    <<: *app
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        set -- config.json model.safetensors tokenizer.json tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model
+        cached=true
+        for file in "$$@"; do
+            if [ ! -s "$$SNT_E5_MODEL/$$file" ]; then
+                cached=false
+                break
+            fi
+        done
+        if [ "$$cached" = true ]; then
+            echo "Reusing E5 weights from $$SNT_E5_MODEL"
+        else
+            HF_HUB_OFFLINE=0 hf download intfloat/multilingual-e5-small "$$@" \
+                --revision 614241f622f53c4eeff9890bdc4f31cfecc418b3 --local-dir "$$SNT_E5_MODEL" || {
+                echo "Failed to download E5 weights" >&2
+                exit 1
+            }
+        fi
+        python -m scripts.build_corpus --corpus-dir documents --output "$$SNT_CORPUS"
+        python -m scripts.encode_corpus "$$SNT_CORPUS"
+
+  api:
+    <<: *app
+    depends_on:
+      ollama:
+        condition: service_healthy
+      ollama-model:
+        condition: service_completed_successfully
+      prepare:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8000:8000"
+
+volumes:
+  corpus:
+  huggingface:
+  ollama:

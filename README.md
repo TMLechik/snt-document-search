@@ -35,6 +35,67 @@ Git сохраняет исходные байты, от которых зави
 
 Оценка и генерация ответов по реальному корпусу выполняются локально.
 
+## Запуск через Docker Compose
+
+На Windows запусти Docker Desktop в режиме Linux-контейнеров с движком
+WSL 2. Команды выполняются из корня репозитория в PowerShell.
+[Настройка Docker Desktop с WSL 2](https://docs.docker.com/desktop/features/wsl/)
+
+### Первый запуск на CPU
+
+```powershell
+docker compose config
+docker compose up --build
+```
+
+Первый запуск скачивает образы, зависимости, веса E5 и `qwen3:4b`.
+Сервис подготовки читает оба документа из `documents/`, собирает корпус
+и строит CPU-индекс E5. API стартует после готовности Ollama и завершения
+подготовки. Документы и разметка смонтированы только для чтения.
+
+Открой [проверку API](http://127.0.0.1:8000/docs) и выполни
+[`/health`, запрос поиска и запрос ответа](#проверка-api-в-браузере) по приведённым ниже
+JSON-примерам. API опубликован на `127.0.0.1:8000` хоста. Ollama доступен
+внутри сети Compose по адресу `http://ollama:11434`.
+
+Если подготовка завершилась ошибкой, статус сервисов и сообщения доступны
+в другом терминале.
+
+```powershell
+docker compose ps -a
+docker compose logs prepare ollama-model ollama api
+```
+
+### Запуск с NVIDIA GPU для Ollama
+
+Для GPU на Windows нужны драйвер NVIDIA с поддержкой WSL 2,
+обновлённое ядро WSL и включённый движок WSL 2 в Docker Desktop.
+Приложение и E5 продолжают работать на CPU.
+[Поддержка GPU в Docker Desktop](https://docs.docker.com/desktop/features/gpu/)
+
+```powershell
+docker compose -f compose.yaml -f compose.gpu.yaml up --build
+```
+
+После запроса к `/answer` посмотри, на каком устройстве Ollama загрузил модель.
+
+```powershell
+docker compose -f compose.yaml -f compose.gpu.yaml exec ollama ollama ps
+```
+
+### Оценка и остановка
+
+После подготовки корпуса прогони E5 на итоговой разметке.
+
+```powershell
+docker compose run --rm --no-deps api python -m scripts.evaluate_bm25 /app/local_results/snt/chunks.jsonl /app/evaluation/snt/held_out.jsonl --mode dense
+docker compose down
+```
+
+`down` сохраняет именованные тома с корпусом, индексом, кэшем Hugging Face
+и моделью Ollama. Следующий `docker compose up --build` использует
+скачанные веса и индекс для неизменившегося корпуса.
+
 ## Установка и запуск на Windows
 
 Для воспроизведения использовался Python 3.14 x64. В PowerShell из корня
@@ -104,6 +165,8 @@ python -m dotenv run -- powershell.exe -NoLogo -NoProfile
 ```powershell
 python -X utf8 -m scripts.serve_api
 ```
+
+#### Проверка API в браузере
 
 Когда запустится Uvicorn, открой [страницу проверки API](http://127.0.0.1:8000/docs)
 в браузере. В каждом примере раскрой нужный маршрут, нажми **Try it out**,
