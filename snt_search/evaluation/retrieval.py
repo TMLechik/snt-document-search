@@ -9,6 +9,7 @@ from .labels import Evidence, Question
 
 
 class RetrievalMetrics(TypedDict):
+    recall_at_4: float | None
     recall_at_5: float | None
     answerable: int
     unanswerable: int
@@ -78,7 +79,7 @@ def evidence_ranks(
 def evaluate_retrieval(
     questions: Iterable[Question], retrieve: Callable[[str], Sequence[Chunk]]
 ) -> RetrievalMetrics:
-    recalls: list[float] = []
+    recalls: dict[int, list[float]] = {4: [], 5: []}
     unanswerable = 0
     for question in questions:
         evidence = question["evidence"]
@@ -87,10 +88,12 @@ def evaluate_retrieval(
             continue
 
         ranked = evidence_ranks(evidence, retrieve(question["question"])[:5])
-        recalls.append(sum(rank is not None for _, rank in ranked) / len(ranked))
+        for cutoff, scores in recalls.items():
+            scores.append(sum(rank is not None and rank <= cutoff for _, rank in ranked) / len(ranked))
 
     return {
-        "recall_at_5": fmean(recalls) if recalls else None,
-        "answerable": len(recalls),
+        "recall_at_4": fmean(recalls[4]) if recalls[4] else None,
+        "recall_at_5": fmean(recalls[5]) if recalls[5] else None,
+        "answerable": len(recalls[5]),
         "unanswerable": unanswerable,
     }

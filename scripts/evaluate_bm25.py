@@ -9,7 +9,7 @@ from .retrieval_options import add_encoder_options, add_reranker_options, make_s
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Оценка Recall@5 для поиска и переранжирования.")
+    parser = argparse.ArgumentParser(description="Оценка Recall@4 и Recall@5 для поиска и переранжирования.")
     parser.add_argument("corpus", type=Path, help="Путь к chunks.jsonl")
     parser.add_argument("questions", type=Path, help="Путь к JSONL с разметкой")
     parser.add_argument(
@@ -38,8 +38,8 @@ def main() -> None:
             print(f"Метод: {mode.upper()}")
         print(f"Отвечаемых вопросов: {metrics['answerable']}")
         print(f"Вопросов без ответа: {metrics['unanswerable']}")
-        recall = metrics["recall_at_5"]
-        print(f"Recall@5: {recall:.6f}" if recall is not None else "Recall@5: —")
+        for cutoff, recall in ((4, metrics["recall_at_4"]), (5, metrics["recall_at_5"])):
+            print(f"Recall@{cutoff}: {recall:.6f}" if recall is not None else f"Recall@{cutoff}: —")
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
-examples/demo/*.txt text eol=lf
-examples/demo/*.jsonl text eol=lf
-examples/demo/*.pdf binary
+# SHA-256 исходных байтов связывает документы и эталонную разметку.
+documents/regulation/Ustav.pdf binary
+documents/transcript_of_meetings/2026/audio.txt -text diff
+evaluation/snt/*.jsonl -text diff

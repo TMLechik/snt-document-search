@@ -134,7 +134,7 @@ def check_answer(
         return CheckedAnswer(
             Answer(
                 status="model_error",
-                text="Установи зависимости из requirements-rag.txt.",
+                text="Установи зависимости из requirements.txt.",
                 citations=[],
             ),
             context,

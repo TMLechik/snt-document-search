@@ -14,147 +14,125 @@
 (`search/`). Все команды ниже запускаются в PowerShell из корня репозитория
 с Python 3.10 или новее.
 
-На [закрытом корпусе СНТ](#результаты-на-закрытом-корпусе) переход с BM25
+На [реальном корпусе СНТ](#результаты-на-реальном-корпусе-снт) переход с BM25
 на multilingual E5 повысил Recall@4 на **28,13 п. п.**, а медианная
-задержка поиска снизилась на **54,9%**. Сравнение проведено на одних и
+задержка поиска снизилась на **54,2%**. Сравнение проведено на одних и
 тех же 32 отвечаемых вопросах.
 
-## Публичное демо v0.1.0
+## Реальный корпус и разметка
 
-Для воспроизведения проекта из чистого клона в [examples/demo](examples/demo)
-добавлены синтетический устав и расшифровка собрания вымышленного СНТ «Маяк».
-На них можно пройти путь от импорта документов до запросов к API и оценки
-качества. Демо показывает ответы с цитатой, различие между обсуждением и
-решением и отказ при нехватке сведений. Метрики демо получены на отдельной
-публичной выборке.
+В репозитории опубликованы [устав СНТ](documents/regulation/Ustav.pdf)
+и [полная расшифровка собрания за 2026 год](documents/transcript_of_meetings/2026/audio.txt).
+[Раздел воспроизведения](#воспроизведение-оценки) показывает, как собрать
+987 фрагментов, подготовить индекс E5 и повторить оценку.
+Git сохраняет исходные байты, от которых зависят SHA-256 и привязка
+эталонных свидетельств к документам.
 
-### Установка на Windows
+| Разметка | Всего / отвечаемых | Назначение |
+|---|---:|---|
+| [`evaluation/snt/dev_expanded.jsonl`](evaluation/snt/dev_expanded.jsonl) | 34 / 32 | Отладка поиска и RAG, сравнение четырёх методов |
+| [`evaluation/snt/held_out.jsonl`](evaluation/snt/held_out.jsonl) | 18 / 14 | Итоговая проверка E5 |
 
-Для демо нужны Python 3.14 x64 и локальный [Ollama для Windows](https://ollama.com/download/windows).
-Команды ниже используют CPU для поиска E5.
+Оценка и генерация ответов по реальному корпусу выполняются локально.
+
+## Установка и запуск на Windows
+
+Для воспроизведения использовался Python 3.14 x64. Создай окружение и
+выбери сборку PyTorch для своей машины.
 
 ```powershell
 py -3.14 -m venv .venv
+```
+
+CPU
+
+```powershell
 .\.venv\Scripts\python.exe -m pip install torch==2.11.0+cpu --index-url https://download.pytorch.org/whl/cpu
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-dense.txt -r requirements-api.txt
+```
+
+NVIDIA CUDA 12.8
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install torch==2.11.0+cu128 --index-url https://download.pytorch.org/whl/cu128
+```
+
+После выбора сборки установи общие зависимости, проверь окружение и
+создай локальный файл настроек.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -v
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Настройки демо хранятся в локальном `.env`, который игнорируется Git.
-В `.env.example` лежат настройки публичного демо. Запусти команду ниже
-из корня проекта в каждом терминале, где будешь выполнять команды демо.
-Она открывает PowerShell с переменными из файла. Флаги CLI имеют приоритет
-над значениями из `.env`.
+[Шаблон `.env.example`](.env.example) указывает на реальный устав,
+расшифровку и разметку СНТ. Локальный `.env` игнорируется Git.
+Для сборки PyTorch с CUDA можно задать `SNT_E5_DEVICE=cuda`. Флаги CLI
+имеют приоритет над настройками из файла.
+
+Скачай веса E5 по [команде ниже](#локальный-энкодер-e5) из обычного
+PowerShell. Затем открой оболочку с настройками проекта, собери корпус
+и проверь поиск.
 
 ```powershell
 .\.venv\Scripts\dotenv.exe run -- powershell.exe -NoLogo -NoProfile
 ```
 
-Для локального запуска Ollama открой отдельный терминал. Если Ollama уже
-запущен, используй работающий локальный сервер.
-
-```powershell
-.\.venv\Scripts\dotenv.exe run -- ollama serve
-```
-
-В терминале с переменными из `.env` загрузи модель, если её ещё нет, и
-проверь список.
-
-```powershell
-ollama pull $env:SNT_OLLAMA_MODEL
-ollama list
-```
-
-### Корпус, индекс и CLI
-
-Один раз скачай фиксированную ревизию E5 из обычного PowerShell
-перед переходом в офлайн-режим из `.env`.
-
-```powershell
-.\.venv\Scripts\hf.exe download intfloat/multilingual-e5-small config.json model.safetensors tokenizer.json tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model --revision 614241f622f53c4eeff9890bdc4f31cfecc418b3 --local-dir .\local_results\demo\models\e5
-```
-
-Дальше используй PowerShell с переменными из `.env`.
-
 ```powershell
 & $env:SNT_PYTHON -X utf8 -m scripts.build_corpus --pdf $env:SNT_PDF --transcript $env:SNT_TRANSCRIPT --output $env:SNT_CORPUS
 & $env:SNT_PYTHON -X utf8 -m scripts.encode_corpus $env:SNT_CORPUS
-& $env:SNT_PYTHON -X utf8 -m scripts.search_bm25 $env:SNT_CORPUS 'заявку на ключ' --mode bm25 --source pdf --top-k 1
-& $env:SNT_PYTHON -X utf8 -m scripts.search_bm25 $env:SNT_CORPUS 'До какого числа нужно подать заявку на ключ от мастерской?' --answer --source pdf
+& $env:SNT_PYTHON -X utf8 -m scripts.search_bm25 $env:SNT_CORPUS 'ремонт дорог' --mode bm25 --source transcript --top-k 3
 ```
-
-Демо записывает корпус в `local_results/demo/`. Векторы хранятся в
-`local_results/embeddings/e5/` под ключом корпуса и настроек.
 
 ### FastAPI
 
-Запусти сервис в отдельном терминале из корня проекта.
+Для ответов подготовь [локальный Ollama](#ответы-по-документам-через-ollama).
+Запусти API в отдельном терминале из корня проекта.
 
 ```powershell
 .\.venv\Scripts\dotenv.exe run -- .\.venv\Scripts\python.exe -X utf8 -m scripts.serve_api
 ```
 
-Отправь запросы из PowerShell с переменными из `.env`.
+Когда запустится Uvicorn, открой [страницу проверки API](http://127.0.0.1:8000/docs)
+в браузере. В каждом примере раскрой нужный маршрут, нажми **Try it out**,
+вставь JSON, если он указан, и нажми **Execute**.
 
-```powershell
-function Invoke-DemoPost($route, $payload) {
-    $body = [Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Compress))
-    $reply = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:${env:SNT_API_PORT}/$route" -Method Post -ContentType 'application/json; charset=utf-8' -Body $body
-    [Text.Encoding]::UTF8.GetString($reply.RawContentStream.ToArray()) | ConvertFrom-Json
-}
+1. **`GET /health`** возвращает HTTP 200 и `{"status":"ok"}`.
+2. **`POST /search`** возвращает фрагменты расшифровки с номерами строк.
 
-Invoke-RestMethod -Uri "http://127.0.0.1:${env:SNT_API_PORT}/health"
-Invoke-DemoPost 'search' @{ query = 'заявку на ключ'; source = 'pdf'; top_k = 1 }
-Invoke-DemoPost 'answer' @{ query = 'До какого числа нужно подать заявку на ключ от мастерской?'; source = 'pdf' }
-Invoke-DemoPost 'answer' @{ query = 'Что решили по времени пробного запуска поливочной системы?'; source = 'transcript' }
-Invoke-DemoPost 'answer' @{ query = 'Какой номер телефона у дежурного по мастерской?'; source = 'pdf' }
-```
+   ```json
+   {
+     "query": "ремонт дорог",
+     "source": "transcript",
+     "top_k": 3
+   }
+   ```
+
+3. **`POST /answer`** при запущенном Ollama возвращает `answered`
+   и цитату с координатами в расшифровке.
+
+   ```json
+   {
+     "query": "Какую сумму назвали в отчёте на собрании за выполненный ремонт дорог?",
+     "source": "transcript"
+   }
+   ```
+
+4. Для проверки отказа отправь ещё один **`POST /answer`**. Ожидаемый
+   статус ответа — `insufficient_evidence`.
+
+   ```json
+   {
+     "query": "Какой кадастровый номер у участка, который обсуждали для размещения новой трансформаторной подстанции?"
+   }
+   ```
 
 `/answer` возвращает `answered` с координатами цитат или
 `insufficient_evidence` с причиной отказа. Оба статуса используют HTTP 200.
 Ошибка модели возвращается как `model_error` с HTTP 503.
 
-Фактические ответы `qwen3:4b` на три запроса `/answer` выше.
-
-| Запрос | Статус | Ответ | Цитата |
-|---|---|---|---|
-| Срок заявки на ключ | `answered` | До 20 мая | [Устав](examples/demo/charter.pdf), физическая стр. 1, п. 1.1 |
-| Время пробного полива | `answered` | В 10:30 в субботу | [Расшифровка](examples/demo/meeting.txt#L3), строка 3, 00:00:56 |
-| Телефон дежурного | `insufficient_evidence` | В свидетельствах отсутствует информация о номере телефона дежурного по мастерской. | — |
-
-### Итоговая проверка демо
-
-Фиксированные настройки запуска — E5 на CPU с батчем 16 и пределом 512
-токенов, четыре фрагмента на ответ, локальный `qwen3:4b` с окном 4096
-токенов и тайм-аутом 120 секунд. При оценке фильтр источника отключён.
-В [отложенной выборке](examples/demo/held_out.jsonl) восемь вопросов,
-из них шесть отвечаемых и два без ответа. У одного вопроса два эталонных
-свидетельства из разных источников.
-
-```powershell
-& $env:SNT_PYTHON -X utf8 -m scripts.evaluate_bm25 $env:SNT_CORPUS $env:SNT_QUESTIONS --mode all
-$demoIds = 1..8 | ForEach-Object { '--question-id'; 'demo-{0:D2}' -f $_ }
-& $env:SNT_PYTHON -X utf8 -m scripts.evaluate_answers $env:SNT_CORPUS $env:SNT_QUESTIONS @demoIds
-```
-
-Прогон на Windows с Python 3.14.2, PyTorch 2.11.0+cpu и Transformers
-4.57.6 использовал 19 фрагментов, по 12 из устава и 7 из расшифровки.
-Поиск работал на Intel Core i7-9700F. Генерация шла через Ollama 0.40.19
-на RTX 2070 Super, ID модели `359d7dd4bcda`.
-
-| Метод поиска | Recall@5 по 6 отвечаемым вопросам |
-|---|---:|
-| BM25 | 83,33% |
-| E5 | 100% |
-| RRF, до 20 кандидатов от каждого метода, `k = 60` | 100% |
-
-У E5 Recall@4 составил 100%. Проверка ID цитат прошла в 6 из 6 ответов.
-Вручную подтверждены 5 из 6 полных и фактически корректных ответов,
-поддержка процитированным текстом всех высказанных утверждений в 6 из 6
-ответов и обоснованность обоих отказов. В `demo-05` оба свидетельства
-попали в контекст, однако ответ сослался только на дату из расшифровки
-и упустил регулярное правило из устава.
+После проверки останови FastAPI через **Ctrl+C** в терминале с Uvicorn.
 
 ## Постраничный импорт PDF
 
@@ -206,7 +184,7 @@ python -m scripts.chunk_pdf .\documents\regulation\Ustav.pdf --max-chars 800
 
 ```powershell
 python -m scripts.build_corpus --transcript .\documents\transcript_of_meetings\2026\audio.txt
-python -m scripts.build_corpus --corpus-dir .\documents
+python -m scripts.build_corpus --corpus-dir .\documents --output .\local_results\snt\chunks.jsonl
 ```
 
 `--corpus-dir` принимает корень с `regulation/Ustav.pdf` и
@@ -232,8 +210,8 @@ python -m scripts.build_corpus --corpus-dir .\documents
 корня проекта.
 
 ```powershell
-python -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример запроса" --top-k 5
-python -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример запроса" --top-k 5 --source transcript
+python -X utf8 -m scripts.search_bm25 .\local_results\snt\chunks.jsonl "пример запроса" --top-k 5
+python -X utf8 -m scripts.search_bm25 .\local_results\snt\chunks.jsonl "пример запроса" --top-k 5 --source transcript
 ```
 
 `--source` принимает `pdf`, `transcript` или точный `source_id`. BM25 считает
@@ -254,15 +232,10 @@ CLI выводит тип и ID источника, координаты, оце
 Для отладочной проверки используй готовый корпус и локальную разметку.
 
 ```powershell
-python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\private\dev.jsonl
+python -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evaluation\snt\dev_expanded.jsonl
 ```
 
-Для итоговой проверки после фиксации настроек запусти ту же команду с
-`held_out.jsonl`.
-
-```powershell
-python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\private\held_out.jsonl
-```
+Для итоговой проверки используй [зафиксированные настройки E5](#воспроизведение-оценки).
 
 В UTF-8 JSONL разметки каждая запись содержит уникальный `question_id`,
 `question`, эталонный `answer` и массив свидетельств `evidence`. У вопроса без
@@ -275,35 +248,26 @@ python -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\lo
 Необязательный `anchor` различает свидетельства с одинаковыми координатами.
 Якорь ищется в тексте фрагмента с нормализацией регистра и пробелов.
 
-Локатор покрыт, если хотя бы один из первых пяти фрагментов совпал по источнику,
+Локатор покрыт, если хотя бы один из первых `k` фрагментов совпал по источнику,
 странице и указанному пункту либо содержит весь диапазон строк и совпал по
 указанному сегменту. Если задан якорь, он также должен присутствовать в этом
-фрагменте. Каждый локатор учитывается один раз. Recall@5 усредняет доли
-покрытых локаторов по отвечаемым вопросам. Вопросы без ответа подсчитываются
-отдельно.
+фрагменте. Каждый локатор учитывается один раз. Recall@4 и Recall@5 усредняют
+доли покрытых локаторов по отвечаемым вопросам. Вопросы без ответа
+подсчитываются отдельно.
 
-Разметка хранится в `local_results/evaluation/private/`. Git игнорирует
-`local_results/`.
+Разметка реального корпуса находится в [`evaluation/snt/`](evaluation/snt).
+Сгенерированные результаты остаются в игнорируемом Git каталоге `local_results/`.
 
 ## Локальный энкодер E5
 
-Для RTX 2070 Super можно установить PyTorch с CUDA 12.8 в окружение проекта.
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install torch==2.11.0+cu128 --index-url https://download.pytorch.org/whl/cu128
-.\.venv\Scripts\python.exe -m pip install -r requirements-dense.txt
-```
-
-Для CPU используй `torch==2.11.0+cpu` с индексом
-`https://download.pytorch.org/whl/cpu` и параметр `--device cpu` при запуске.
+Установи PyTorch и общие зависимости по [инструкции для Windows](#установка-и-запуск-на-windows).
 
 Веса и токенизатор можно заранее скачать в локальный кэш Hugging Face.
 `--model` также принимает путь к каталогу с весами в формате Safetensors.
 
 ```powershell
 & .\.venv\Scripts\hf.exe download intfloat/multilingual-e5-small config.json model.safetensors tokenizer.json tokenizer_config.json special_tokens_map.json sentencepiece.bpe.model
-.\.venv\Scripts\python.exe -X utf8 -m scripts.encode_corpus .\local_results\corpus\chunks.jsonl --device cuda --batch-size 16 --max-tokens 512
+.\.venv\Scripts\python.exe -X utf8 -m scripts.encode_corpus .\local_results\snt\chunks.jsonl --device cuda --batch-size 16 --max-tokens 512
 ```
 
 Энкодер читает файлы модели локально. Он добавляет префикс `passage: ` к
@@ -329,12 +293,12 @@ python -m venv .venv
 При равенстве оценок порядок определяется `chunk_id`.
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример запроса" --mode dense --source pdf --device cuda --batch-size 16 --max-tokens 512
-.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\private\dev.jsonl --mode both --device cuda --batch-size 16 --max-tokens 512
+.\.venv\Scripts\python.exe -X utf8 -m scripts.search_bm25 .\local_results\snt\chunks.jsonl "пример запроса" --mode dense --source pdf --device cuda --batch-size 16 --max-tokens 512
+.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evaluation\snt\dev_expanded.jsonl --mode both --device cuda --batch-size 16 --max-tokens 512
 ```
 
 В режиме `both` оба метода оцениваются на одном корпусе и одной разметке по
-тем же правилам Recall@5. Для отдельной оценки E5 можно указать
+тем же правилам Recall@4 и Recall@5. Для отдельной оценки E5 можно указать
 `--mode dense`. При запуске обеих команд без `--mode` используется BM25.
 
 ## Гибридный поиск RRF
@@ -347,11 +311,11 @@ python -m venv .venv
 `--top-k`. [Статья о RRF](https://cormack.uwaterloo.ca/cormack/cormacksigir09-rrf.pdf)
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример запроса" --mode hybrid --source pdf --top-k 5 --device cuda --batch-size 16 --max-tokens 512
-.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\private\dev.jsonl --mode all --device cuda --batch-size 16 --max-tokens 512
+.\.venv\Scripts\python.exe -X utf8 -m scripts.search_bm25 .\local_results\snt\chunks.jsonl "пример запроса" --mode hybrid --source pdf --top-k 5 --device cuda --batch-size 16 --max-tokens 512
+.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evaluation\snt\dev_expanded.jsonl --mode all --device cuda --batch-size 16 --max-tokens 512
 ```
 
-`--mode all` сравнивает BM25, E5 и RRF на одной разметке по Recall@5.
+`--mode all` сравнивает BM25, E5 и RRF на одной разметке по Recall@4 и Recall@5.
 Для отдельной оценки RRF используй `--mode hybrid`.
 
 ## Переранжирование BGE
@@ -371,26 +335,28 @@ python -m venv .venv
 оценках сохраняется порядок RRF. [Карточка модели](https://huggingface.co/BAAI/bge-reranker-v2-m3)
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример запроса" --mode rerank --device cuda --rerank-top-n 20 --rerank-batch-size 4
-.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_bm25 .\local_results\corpus\chunks.jsonl .\local_results\evaluation\private\dev.jsonl --mode rerank --device cuda --rerank-top-n 20 --rerank-batch-size 4
+.\.venv\Scripts\python.exe -X utf8 -m scripts.search_bm25 .\local_results\snt\chunks.jsonl "пример запроса" --mode rerank --device cuda --rerank-top-n 20 --rerank-batch-size 4
+.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_bm25 .\local_results\snt\chunks.jsonl .\evaluation\snt\dev_expanded.jsonl --mode rerank --device cuda --rerank-top-n 20 --rerank-batch-size 4
 ```
 
-## Результаты на закрытом корпусе
+## Результаты на реальном корпусе СНТ
 
-Корпус из реального устава СНТ и расшифровки собрания содержит 987
-фрагментов. Четыре метода сравнивались на одной отладочной выборке из
-32 отвечаемых вопросов, по 16 на источник. Два вопроса без ответа
-сохранены для оценки отказов. Recall@4 показывает долю эталонных
+Четыре метода сравнивались на одних и тех же 987 фрагментах. В отладочной
+разметке [`evaluation/snt/dev_expanded.jsonl`](evaluation/snt/dev_expanded.jsonl)
+32 отвечаемых вопроса, по 16 на источник, и два вопроса без ответа.
+Recall@4 показывает долю эталонных
 свидетельств, которая в среднем по вопросам попадает в контекст RAG
 из четырёх фрагментов.
 
 | Метод | Recall@4 | Recall@5 | Медиана поиска топ-5 |
 |---|---:|---:|---:|
-| BM25 | 62,50% | 65,63% | 23,05 мс |
-| E5 | 90,63% | 90,63% | 10,40 мс |
-| RRF | 78,13% | 81,25% | 33,55 мс |
-| RRF + BGE | 92,19% | 93,75% | 146,37 мс |
+| BM25 | 62,50% | 65,63% | 22,44 мс |
+| E5 | 90,63% | 90,63% | 10,29 мс |
+| RRF | 78,13% | 81,25% | 32,78 мс |
+| RRF + BGE | 92,19% | 93,75% | 153,60 мс |
 
+В таблице приведены медианы повторного прогона на заново собранном
+корпусе. Recall@4 и Recall@5 совпали с первым прогоном.
 Замеры сделаны после прогрева, от вызова функции поиска до возврата
 пяти результатов, без фильтра источника. Для каждого метода выполнено
 три прохода по 32 вопросам. E5 и BGE работали на RTX 2070
@@ -402,37 +368,60 @@ RRF составляли пул для BGE.
 E5 выбран для RAG за высокое покрытие при минимальной медианной
 задержке в этом сравнении. Recall@4 вырос с 65,63% до 96,88% по уставу
 и с 59,38% до 84,38% по расшифровке. У RRF + BGE Recall@4 выше E5
-на 1,56 п. п., а медианная задержка поиска примерно в 14 раз выше.
+на 1,56 п. п., а медианная задержка поиска примерно в 15 раз выше.
 
-После фиксации настроек E5 дал Recall@5 **100%** на отдельной итоговой
-выборке из четырёх отвечаемых вопросов. В этой выборке также был один
-вопрос без ответа, который учитывается отдельно от Recall.
+На новой итоговой выборке
+[`evaluation/snt/held_out.jsonl`](evaluation/snt/held_out.jsonl)
+E5 показал **Recall@4 92,86%** и **Recall@5 92,86%**. Обе метрики рассчитаны
+по 14 отвечаемым вопросам, по семь на источник. Четыре вопроса без
+ответа учтены отдельно. Эталонные локаторы сверены с оригиналами и
+зафиксированы до просмотра выдачи. Для прогона сохранены прежние
+настройки E5 на CUDA.
 
-### Воспроизведение на локальной разметке
+### Воспроизведение оценки
+
+Установи зависимости для [E5 с CUDA](#локальный-энкодер-e5) и скачай веса
+[E5](#локальный-энкодер-e5) и [BGE](#переранжирование-bge) по командам
+из соответствующих разделов. Для повторения замера укажи
+`SNT_E5_DEVICE=cuda` в локальном `.env` и открой оболочку из раздела
+[установки](#установка-и-запуск-на-windows). Пути, параметры E5 и
+офлайн-режим Hugging Face загрузятся из файла.
+
+Для измерений использовались PyTorch
+2.11.0+cu128 и Transformers 4.57.6, ревизия E5
+`614241f622f53c4eeff9890bdc4f31cfecc418b3`, ревизия BGE
+`953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e`.
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m scripts.compare_retrieval .\local_results\corpus\chunks.jsonl .\local_results\evaluation\private\dev_expanded.jsonl --device cuda --batch-size 16 --max-tokens 512 --rerank-device cuda --rerank-top-n 20 --rerank-batch-size 4 --rounds 3
+& $env:SNT_PYTHON -X utf8 -m scripts.build_corpus --pdf $env:SNT_PDF --transcript $env:SNT_TRANSCRIPT --output $env:SNT_CORPUS
+& $env:SNT_PYTHON -X utf8 -m scripts.encode_corpus $env:SNT_CORPUS
+& $env:SNT_PYTHON -X utf8 -m scripts.compare_retrieval $env:SNT_CORPUS $env:SNT_QUESTIONS
+& $env:SNT_PYTHON -X utf8 -m scripts.evaluate_bm25 $env:SNT_CORPUS $env:SNT_HELD_OUT --mode dense
 ```
 
-Команда сохраняет настройки до первого запроса. Подробная выдача
-хранится локально в `local_results/evaluation/private/comparison_results.json`.
-Для этого сравнения использовалась отладочная выборка.
+`compare_retrieval` сохраняет настройки до первого запроса. Каждый
+повторный прогон обновляет локальный отчёт
+`local_results/evaluation/private/comparison_results.json`.
 
 ## Ответы по документам через Ollama
 
-Установи зависимости из раздела публичного демо, чтобы получить загрузчик
-`.env`. В отдельном терминале запусти локальный сервер Ollama.
+Установи [Ollama для Windows](https://ollama.com/download/windows).
+В отдельном терминале открой оболочку с `.env` и запусти локальный сервер.
+Для переносной установки задай путь к исполняемому файлу в
+`SNT_OLLAMA_EXE`, а путь к каталогу моделей в `OLLAMA_MODELS`.
 
 ```powershell
-.\.venv\Scripts\dotenv.exe run -- ollama serve
+.\.venv\Scripts\dotenv.exe run -- powershell.exe -NoLogo -NoProfile
+& $env:SNT_OLLAMA_EXE serve
 ```
 
-В терминале для запросов загрузи модель, если её ещё нет.
+В другом терминале с `.env` загрузи модель, если её ещё нет, и проверь
+ответ по расшифровке.
 
 ```powershell
-ollama pull qwen3:4b
-ollama list
-.\.venv\Scripts\python.exe -X utf8 -m scripts.search_bm25 .\local_results\corpus\chunks.jsonl "пример вопроса" --answer --device cuda
+& $env:SNT_OLLAMA_EXE pull $env:SNT_OLLAMA_MODEL
+& $env:SNT_OLLAMA_EXE list
+& $env:SNT_PYTHON -X utf8 -m scripts.search_bm25 $env:SNT_CORPUS 'Какую сумму назвали в отчёте на собрании за выполненный ремонт дорог?' --answer --source transcript
 ```
 
 Поиск в режиме `--answer` по умолчанию использует E5 и передаёт модели
@@ -453,7 +442,7 @@ ollama list
 ### Проверка ответов на отладочной выборке
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_answers .\local_results\corpus\chunks.jsonl .\local_results\evaluation\private\dev.jsonl --question-id dev-01 --question-id dev-06 --question-id dev-12 --device cuda
+& $env:SNT_PYTHON -X utf8 -m scripts.evaluate_answers $env:SNT_CORPUS $env:SNT_QUESTIONS --question-id dev-01 --question-id dev-06 --question-id dev-12
 ```
 
 Каждый запуск создаёт каталог в `local_results/evaluation/private/rag_dev/`.
