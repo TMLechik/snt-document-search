@@ -606,6 +606,27 @@ python -X utf8 -m scripts.compare_documents $env:SNT_CORPUS 'Совпадает 
 При нехватке прямого правила агент возвращает `insufficient_evidence`
 и сохраняет подтверждённые реплики расшифровки.
 
+### Трассировка одного запуска в Langfuse
+
+При работающем Ollama запусти опубликованный пример `cmp-01` из оболочки
+с активной `.venv` и загруженным `.env`. Первая команда сверки выводит
+вызовы поиска в stderr. Вторая дополнительно отправляет трассу в Langfuse.
+
+```powershell
+python -m pip install -r requirements.txt
+$comparisonCase = Get-Content -Encoding UTF8 .\evaluation\snt\comparison.jsonl -TotalCount 1 | ConvertFrom-Json
+python -X utf8 -m scripts.compare_documents $env:SNT_CORPUS $comparisonCase.question --agent --trace-tools
+python -X utf8 -m scripts.compare_documents $env:SNT_CORPUS $comparisonCase.question --agent --trace-tools --trace-langfuse
+```
+
+Для второго запуска задай `LANGFUSE_PUBLIC_KEY` и `LANGFUSE_SECRET_KEY`
+в окружении или локальном `.env`. `LANGFUSE_BASE_URL` задаёт базовый адрес
+сервиса Langfuse. По умолчанию клиент не создаётся. При включённой
+трассировке в проект передаются вопрос, найденные фрагменты и вывод.
+Используй этот режим для опубликованных или синтетических материалов.
+В разделе Traces найди ID из stderr. В дереве вызовов видны
+`ChatOllama`, `search_documents` и длительность вызовов.
+
 ### Сравнение фиксированной сверки и агента
 
 При работающем Ollama запусти прогон из активированной `.venv` с
@@ -719,3 +740,10 @@ python -X utf8 -m scripts.evaluate_judge '.\local_results\evaluation\private\rag
 со значениями `pass`, `fail` или `not_applicable`. Для сверки используй
 ID с режимом, например `cmp-01:agent`. Отчёт сохраняется в
 `local_results/evaluation/judge/`. Путь можно задать флагом `--output`.
+
+Для отдельной трассы судьи добавь `--trace-langfuse` к команде оценки
+опубликованных или синтетических материалов. При запуске через Docker
+передай контейнеру `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`
+и `LANGFUSE_BASE_URL` через `docker compose exec -e`.
+В Langfuse открой трассу `snt-llm-judge` по ID из stderr. В ней видны
+случаи по их ID, вызовы `ChatOllama` и их длительность.

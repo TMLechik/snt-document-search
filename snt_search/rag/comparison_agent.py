@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import StructuredTool
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 
@@ -125,6 +127,7 @@ def compare_with_agent(
     corpus: Sequence[Chunk] = (),
     source_paths: Mapping[str, Path] | None = None,
     on_tool_call: Callable[[ToolAttempt], None] | None = None,
+    config: RunnableConfig | None = None,
 ) -> Comparison:
     """Run bounded, source-filtered retrieval before validating a comparison."""
     if not question.strip():
@@ -135,6 +138,15 @@ def compare_with_agent(
         chunk for chunk in corpus
         if chunk["source_type"] == "pdf" and chunk["coordinates"].get("clause") in clauses
     ] if clauses else []
+
+    def search_documents(query: str, source: str, top_k: int) -> list[SearchResult]:
+        if clauses and source == "pdf":
+            return _search_clause_chunks(clause_chunks, query, top_k)
+        return search(query, top_k, source)
+
+    search_tool = StructuredTool.from_function(
+        search_documents, name=TOOL_NAME, description=SEARCH_TOOL["function"]["description"],
+    )
 
     def model(state: AgentState) -> dict:
         try:
@@ -202,10 +214,7 @@ def compare_with_agent(
             else:
                 status = "searched"
                 query, source, top_k = search_args
-                hits = (
-                    _search_clause_chunks(clause_chunks, query, top_k)
-                    if clauses and source == "pdf" else search(query, top_k, source)
-                )
+                hits = search_tool.invoke({"query": query, "source": source, "top_k": top_k})
                 for hit in hits[:top_k]:
                     if hit["source_type"] != source or not hit["text"].strip():
                         continue
@@ -251,9 +260,8 @@ def compare_with_agent(
             for source in SOURCES
         ]))
     with tracing_context(enabled=False):
-        state = graph.compile().invoke({
-            "messages": messages,
-            "context": {},
-            "calls_used": 0,
-        })
+        state = graph.compile().invoke(
+            {"messages": messages, "context": {}, "calls_used": 0},
+            config=config,
+        )
     return state["result"]

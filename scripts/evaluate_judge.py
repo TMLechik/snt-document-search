@@ -7,10 +7,13 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import mkdtemp
 
+from langchain_core.runnables import RunnableLambda
+
 from snt_search.chunks import LOCAL_RESULTS_DIR, load_chunks
-from snt_search.evaluation.judge import JUDGE_MAX_TOKENS, agreement_by_axis, judge_case, judge_schema
+from snt_search.evaluation.judge import JUDGE_MAX_TOKENS, JudgeCase, agreement_by_axis, judge_case, judge_schema
 from snt_search.evaluation.judge_inputs import load_judge_cases, load_manual_review
 from snt_search.rag.ollama import make_ollama_generator
+from snt_search.rag.tracing import langfuse_run
 
 from .answer_options import add_answer_options, answer_settings
 
@@ -43,18 +46,28 @@ def run(args: argparse.Namespace) -> tuple[Path, dict]:
             settings, response_schema=judge_schema(axes), num_predict=JUDGE_MAX_TOKENS,
         )
 
-    rows = []
-    for case in cases:
+    def evaluate(case: JudgeCase) -> dict:
         evaluated = judge_case(case, generator_for(case.applicable_axes()))
-        rows.append({
+        print(f"{case.case_id} | {evaluated['status']}", flush=True)
+        return {
             "case_id": case.case_id,
             "source_status": case.response["status"],
             "generator_model": case.generator_model,
             "same_generator_and_judge": case.generator_model == settings.model if case.generator_model else None,
             "citation_ids_check": case.citation_ids_check,
             "judge": evaluated,
-        })
-        print(f"{case.case_id} | {evaluated['status']}", flush=True)
+        }
+
+    if args.trace_langfuse:
+        traced_case = RunnableLambda(evaluate)
+
+        def evaluate_run(_: None) -> list[dict]:
+            return [traced_case.invoke(case, config={"run_name": case.case_id}) for case in cases]
+
+        with langfuse_run(run_name="snt-llm-judge") as config:
+            rows = RunnableLambda(evaluate_run).invoke(None, config=config)
+    else:
+        rows = [evaluate(case) for case in cases]
 
     if inputs != [_fingerprint(path) for path in input_paths]:
         raise ValueError("Входные данные изменились во время прогона.")
@@ -82,6 +95,7 @@ def main() -> None:
     parser.add_argument("--corpus", required=True, type=Path, help="Корпус chunks.jsonl для текстов эталонов")
     parser.add_argument("--manual-review", type=Path, help="JSON с заранее выставленными ручными оценками")
     parser.add_argument("--output", type=Path, help="Куда сохранить JSON судьи внутри локальных результатов")
+    parser.add_argument("--trace-langfuse", action="store_true", help="Отправить трассу прогона судьи в Langfuse")
     add_answer_options(parser, include_context_chunks=False)
     args = parser.parse_args()
     try:

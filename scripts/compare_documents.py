@@ -1,4 +1,5 @@
 import argparse
+from contextlib import nullcontext
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -7,6 +8,7 @@ import sys
 from snt_search.chunks import load_chunks
 from snt_search.rag.comparison import COMPARISON_SCHEMA, DEFAULT_PER_SOURCE, compare_documents
 from snt_search.rag.ollama import make_ollama_generator
+from snt_search.rag.tracing import langfuse_run
 
 from .answer_options import add_answer_options, answer_settings
 from .retrieval_options import add_encoder_options, add_reranker_options, make_searches
@@ -26,6 +28,7 @@ def main() -> None:
     parser.add_argument("question", help="Что нужно сверить")
     parser.add_argument("--agent", action="store_true", help="Позволить модели самой вызывать поиск")
     parser.add_argument("--trace-tools", action="store_true", help="Печатать вызовы агента в stderr")
+    parser.add_argument("--trace-langfuse", action="store_true", help="Отправить трассу агентной сверки в Langfuse")
     parser.add_argument(
         "--per-source", type=int,
         help=f"Число фрагментов на источник для фиксированной сверки (по умолчанию {DEFAULT_PER_SOURCE})",
@@ -43,6 +46,8 @@ def main() -> None:
         parser.error("--pdf-query, --transcript-query и --per-source доступны для фиксированной сверки.")
     if args.trace_tools and not args.agent:
         parser.error("--trace-tools требует --agent.")
+    if args.trace_langfuse and not args.agent:
+        parser.error("--trace-langfuse требует --agent.")
 
     try:
         settings = answer_settings(args)
@@ -56,10 +61,12 @@ def main() -> None:
             def trace(attempt: ToolAttempt) -> None:
                 print(json.dumps(attempt, ensure_ascii=False), file=sys.stderr)
 
-            result = compare_with_agent(
-                args.question, search, make_ollama_planner(settings), generate, corpus=corpus, source_paths=source_paths,
-                on_tool_call=trace if args.trace_tools else None,
-            )
+            with langfuse_run() if args.trace_langfuse else nullcontext() as config:
+                result = compare_with_agent(
+                    args.question, search, make_ollama_planner(settings), generate,
+                    corpus=corpus, source_paths=source_paths,
+                    on_tool_call=trace if args.trace_tools else None, config=config,
+                )
         else:
             result = compare_documents(
                 args.question, search, generate, source_paths=source_paths,
