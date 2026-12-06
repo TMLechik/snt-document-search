@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, call
 
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, ToolMessage
 
 from snt_search.rag.comparison import validate_comparison_response
@@ -22,6 +23,30 @@ def tool_call(number, source, *, query="кандидатура", top_k=1, name=T
 
 
 class ComparisonAgentTests(unittest.TestCase):
+    def test_graph_callback_observes_executed_search_tool(self):
+        searches = []
+
+        class CaptureTools(BaseCallbackHandler):
+            def on_tool_start(self, serialized, input_str, **kwargs):
+                searches.append((serialized["name"], kwargs["inputs"]))
+
+        search = Mock(side_effect=[[PDF], [TRANSCRIPT]])
+        plan = Mock(side_effect=[
+            AIMessage(content="", tool_calls=[tool_call(1, "pdf"), tool_call(2, "transcript")]),
+            AIMessage(content="Готово."),
+        ])
+        result = compare_with_agent(
+            QUESTION, search, plan, Mock(return_value=model_output("matches", [1], [2], "decision")),
+            config={"callbacks": [CaptureTools()]},
+        )
+
+        self.assertEqual(result["status"], "matches")
+        self.assertEqual(searches, [
+            (TOOL_NAME, {"query": "кандидатура", "source": "pdf", "top_k": 1}),
+            (TOOL_NAME, {"query": "кандидатура", "source": "transcript", "top_k": 1}),
+        ])
+        self.assertEqual(search.call_count, 2)
+
     def test_explicit_clause_filters_before_ranking_its_fragments(self):
         question = "Подп. № 7.4.2 устава. Кто утверждает кандидатуру?"
         direct = {
